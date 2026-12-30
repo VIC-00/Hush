@@ -5,6 +5,18 @@ const path = require('path');
 module.exports = function withHush(config) {
   config = withProjectBuildGradle(config, project => {
     project.modResults.contents += '\nrootProject.ext.ndkVersion = "28.2.13676358"\n';
+    project.modResults.contents += `// Keep Android libraries on the same installed toolchain as the app.
+subprojects { project ->
+  ['com.android.application', 'com.android.library'].each { pluginId ->
+    project.plugins.withId(pluginId) {
+      project.androidComponents.finalizeDsl { dsl ->
+        dsl.buildToolsVersion = '36.0.0'
+        dsl.ndkVersion = '28.2.13676358'
+      }
+    }
+  }
+}
+`;
     return project;
   });
   return withDangerousMod(config, ['android', async project => {

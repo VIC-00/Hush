@@ -4,7 +4,7 @@ Phase 1 is an Expo / React Native app with an Android MediaStore scanner and a K
 
 ## Build
 
-Run from this directory with Node 22 or 24, JDK 21, and an Android SDK containing platform 36, build tools 36.0.0, NDK 28.2.13676358 and CMake 3.22.1. Set ANDROID_HOME to the SDK and JAVA_HOME to the JDK. Keep the sibling source/android/hush-library directory in place. Expo autolinking and Metro use it directly.
+Run from this directory with Node 22 or 24, JDK 17, and an Android SDK containing platform 36, build tools 36.0.0, NDK 28.2.13676358 and CMake 3.22.1. Set ANDROID_HOME to the SDK and JAVA_HOME to the JDK. Keep the sibling source/android/hush-library directory in place. Expo autolinking and Metro use it directly.
 
 ```sh
 npm ci
