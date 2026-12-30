@@ -1,0 +1,89 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { playback, scanPhone, type Playback, type Song } from '../source/android/hush-library';
+
+type Access = 'checking' | 'request' | 'settings' | 'granted';
+
+export function usePlayer() {
+  const [tracks, setTracks] = useState<Song[]>([]);
+  const [state, setState] = useState<Playback | null>(null);
+  const [access, setAccess] = useState<Access>('checking');
+  const [scanning, setScanning] = useState(false);
+  const [notice, setNotice] = useState('');
+  const busy = useRef(false);
+
+  const scan = useCallback(async (request = false) => {
+    if (busy.current) return;
+    busy.current = true;
+    setScanning(true);
+    setNotice('');
+    try {
+      const result = await scanPhone(request);
+      if (result.status !== 'ready') {
+        setTracks([]);
+        setAccess(previous => result.status === 'never_ask_again' ||
+          (!request && previous === 'settings') ? 'settings' : 'request');
+        return;
+      }
+      setAccess('granted');
+      setTracks(result.tracks);
+      if (result.unreadableVolumes.length) {
+        setNotice('Some storage is unavailable. Reconnect it and refresh.');
+      }
+    } catch {
+      setAccess(previous => previous === 'granted' ? previous : 'request');
+      setNotice('Could not read music. Check your audio access and retry.');
+    } finally {
+      busy.current = false;
+      setScanning(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let running = false;
+    async function poll() {
+      if (!active || running) return;
+      running = true;
+      try {
+        const next = await playback.playerState();
+        if (active) setState(next);
+      } catch {
+        if (active) setState(null);
+      } finally {
+        running = false;
+        if (active) timer = setTimeout(poll, 500);
+      }
+    }
+    void scan();
+    void poll();
+    const subscription = AppState.addEventListener('change', status => {
+      active = status === 'active';
+      clearTimeout(timer);
+      if (active) {
+        void scan();
+        void poll();
+      }
+    });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [scan]);
+
+  async function send(operation: Promise<void>) {
+    try {
+      setNotice('');
+      await operation;
+      setState(await playback.playerState());
+    } catch {
+      setNotice('Could not play this track. Refresh the library and try again.');
+    }
+  }
+  const start = (songs: Song[], uri: string) => send(playback.playQueue(songs.map(song => song.uri), uri));
+  const control = (action: Parameters<typeof playback.control>[0], value = 0) =>
+    send(playback.control(action, value));
+  return { tracks, access, state, scanning, scan, control, start, notice };
+}

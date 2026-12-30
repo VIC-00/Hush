@@ -9,6 +9,7 @@ export type Song = {
   album: string
   durationMs: number
   size: number
+  modified?: number
   music: boolean
 }
 type Scan = { tracks: Song[], unreadableVolumes: string[] }
@@ -37,3 +38,27 @@ export async function scanPhone(requestAccess = false) {
 export const hideTrack = (song: Song) => scanner().hide(song.uri, song.title)
 export const hiddenTracks = () => scanner().hidden()
 export const restoreTrack = (uri: string) => scanner().restore(uri)
+
+export type Playback = {
+  uri: string | null
+  playing: boolean
+  ready: boolean
+  shuffle: boolean
+  repeat: number
+  position: number
+  duration: number
+  error: string | null
+}
+
+type Command = 'toggle' | 'previous' | 'next' | 'seek' | 'repeat' | 'shuffle' | 'stop'
+
+type Player = {
+  appearance(): string
+  setAppearance(value: string): void
+  playerState(): Promise<Playback | null>
+  playQueue(uris: string[], start: string): Promise<void>
+  control(command: Command, value: number): Promise<void>
+  artwork(uri: string): Promise<{ uri: string; color: number } | null>
+}
+
+export const playback = requireNativeModule<Player>('HushLibrary')
