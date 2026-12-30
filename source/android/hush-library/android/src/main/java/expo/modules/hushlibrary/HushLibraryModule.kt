@@ -30,7 +30,8 @@ class HushLibraryModule : Module() {
     get() = requireNotNull(appContext.reactContext).applicationContext
 
   private var connection: ListenableFuture<MediaController>? = null
-  private data class Entry(val mediaItem: MediaItem, val revision: String)
+  private data class Entry(val mediaItem: MediaItem, val revision: String, val album: Uri?)
+  private var chooser: HushSurface? = null
   @Volatile private var library = emptyMap<String, Entry>()
 
   private fun controller(): MediaController? {
@@ -101,8 +102,82 @@ class HushLibraryModule : Module() {
     return MediaItem.Builder().setUri(uri).setMediaId(uri).setMediaMetadata(info).build()
   }
 
+  private fun embeddedCover(uri: Uri): Bitmap? {
+    val reader = MediaMetadataRetriever()
+    return try {
+      reader.setDataSource(context, uri)
+      val bytes = reader.embeddedPicture ?: return null
+      val options = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+      while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 960) {
+        options.inSampleSize *= 2
+      }
+      options.inJustDecodeBounds = false
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    } catch (_: Exception) {
+      null
+    } finally {
+      runCatching { reader.release() }
+    }
+  }
+
+  private fun thumbnail(uri: Uri): Bitmap? {
+    if (Build.VERSION.SDK_INT < 29) return null
+    return runCatching {
+      context.contentResolver.loadThumbnail(uri, android.util.Size(720,720), null)
+    }.getOrNull()
+  }
+
+  private fun albumCover(album: Uri): Bitmap? {
+    thumbnail(album)?.let { return it }
+    val id = album.lastPathSegment?.toLongOrNull() ?: return null
+    val art = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), id)
+    return runCatching {
+      context.contentResolver.openInputStream(art)?.use { BitmapFactory.decodeStream(it) }
+    }.getOrNull()
+  }
+
+  private fun coverFile(uri: String): File? {
+    val entry = library[uri] ?: return null
+    val source = Uri.parse(uri)
+    val key = source.pathSegments.joinToString("-")
+    val target = File(context.cacheDir, "cover-$key-${entry.revision}.jpg")
+    if (target.length() > 0) return target
+    val picture = embeddedCover(source) ?: thumbnail(source) ?: entry.album?.let { albumCover(it) } ?: return null
+    val tmp = File.createTempFile("sleeve", ".jpg", context.cacheDir)
+    try {
+      tmp.outputStream().use { check(picture.compress(Bitmap.CompressFormat.JPEG, 88, it)) }
+      check(tmp.renameTo(target))
+      return target
+    } finally {
+      picture.recycle()
+      tmp.delete()
+    }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("HushLibrary")
+    View(HushSurface::class) {
+      Events("onAction")
+      Prop("catalog") { view: HushSurface, data: String ->
+        view.picking = { chooser = view }
+        view.cover = { uri -> coverFile(uri) }
+        view.media = { uri -> library[uri]?.mediaItem }
+        view.setCatalog(data)
+      }
+      Prop("snapshot") { view: HushSurface, data: String -> view.state(data) }
+      Prop("backSignal") { view: HushSurface, n: Int -> view.back(n) }
+      OnViewDestroys { view: HushSurface ->
+        if (chooser === view) chooser = null
+        view.close()
+      }
+    }
+    OnActivityResult { _, result ->
+      if (result.requestCode == HushSurface.ART_PICK) {
+        chooser?.picked(result.resultCode, result.data)
+        chooser = null
+      }
+    }
     OnDestroy {
       connection?.let { MediaController.releaseFuture(it) }
       connection = null
@@ -214,35 +289,7 @@ class HushLibraryModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("artwork") { uri: String ->
-      val entry = library[uri] ?: return@AsyncFunction null
-      val key = Uri.parse(uri).pathSegments.joinToString("-")
-      val target = File(context.cacheDir, "cover-$key-${entry.revision}.jpg")
-      if (!target.exists()) {
-        val retriever = MediaMetadataRetriever()
-        try {
-          retriever.setDataSource(context, Uri.parse(uri))
-          val bytes = retriever.embeddedPicture ?: return@AsyncFunction null
-          val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-          BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-          while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 960) {
-            options.inSampleSize *= 2
-          }
-          options.inJustDecodeBounds = false
-          val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@AsyncFunction null
-          val tmp = File.createTempFile("sleeve", ".jpg", context.cacheDir)
-          try {
-            tmp.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it)) }
-            check(tmp.renameTo(target))
-          } finally {
-            bitmap.recycle()
-            tmp.delete()
-          }
-        } catch (_: Exception) {
-          return@AsyncFunction null
-        } finally {
-          retriever.release()
-        }
-      }
+      val target = coverFile(uri) ?: return@AsyncFunction null
       val colors = palettes.get(target.name) ?: run {
         val sample = BitmapFactory.decodeFile(target.path, BitmapFactory.Options().apply { inSampleSize = 8 })
           ?: return@AsyncFunction null
@@ -268,7 +315,7 @@ class HushLibraryModule : Module() {
           val collection = Audio.getContentUri(volume)
           val columns = arrayOf(Audio._ID, Audio.DISPLAY_NAME, Audio.TITLE, Audio.ARTIST,
             Audio.ALBUM, Audio.DURATION, Audio.IS_MUSIC, Audio.SIZE, Audio.DATE_MODIFIED,
-            if (Build.VERSION.SDK_INT >= 29) Audio.RELATIVE_PATH else Audio.DATA, Audio.YEAR, Audio.DATE_ADDED)
+            if (Build.VERSION.SDK_INT >= 29) Audio.RELATIVE_PATH else Audio.DATA, Audio.YEAR, Audio.DATE_ADDED, Audio.ALBUM_ID)
           val batch = mutableListOf<Map<String, Any>>()
           try {
             val cursor = context.contentResolver.query(collection, columns, null, null, null)
@@ -279,7 +326,7 @@ class HushLibraryModule : Module() {
                 val path = c.getString(9).orEmpty()
                 val folder = if (Build.VERSION.SDK_INT >= 29) path.trimEnd('/') else path.substringBeforeLast('/', "")
                 batch.add(mapOf(
-                  "folder" to folder.ifBlank { "/" }, "volume" to volume,
+                  "albumId" to c.getLong(12).toString(), "folder" to folder.ifBlank { "/" }, "volume" to volume,
                   "year" to c.getInt(10), "added" to c.getLong(11).toDouble(),
                   "uri" to uri, "filename" to c.getString(1).orEmpty(),
                   "title" to (c.getString(2)?.takeIf { it.isNotBlank() } ?: c.getString(1).orEmpty()),
@@ -301,7 +348,11 @@ class HushLibraryModule : Module() {
       rows.removeAll { it["uri"] in hidden }
       library = rows.associate { row ->
         val media = item(row)
-        media.mediaId to Entry(media, "${row["size"]}-${row["modified"]}")
+        val albumId = row["albumId"]?.toString()?.toLongOrNull() ?: 0
+        val album = if (albumId > 0 && row["album"] !in listOf(null, "", "<unknown>")) {
+          ContentUris.withAppendedId(MediaStore.Audio.Albums.getContentUri(row["volume"].toString()), albumId)
+        } else null
+        media.mediaId to Entry(media, "${row["size"]}-${row["modified"]}-$albumId", album)
       }
       mapOf("tracks" to rows.sortedBy { it["title"].toString().lowercase() },
         "unreadableVolumes" to failures)

@@ -1,0 +1,87 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const dir = process.argv[2];
+let html = fs.readFileSync(path.resolve(__dirname,'../UIs/Hush-Final.html'),'utf8');
+function replace(from,to) {
+  const start=html.indexOf(from);
+  if (start<0) throw new Error('Missing design anchor '+from);
+  html=html.slice(0,start)+to+html.slice(start+from.length);
+}
+function between(from,until,to) {
+  const a=html.indexOf(from), b=html.indexOf(until,a+1);
+  if (a<0 || b<0) throw new Error('Changed design block '+from);
+  html=html.slice(0,a)+to+'\n'+html.slice(b);
+}
+between('const demoArt=', 'function openReview()', fs.readFileSync(path.join(__dirname,'native-ui.js'),'utf8'));
+// Keep the design document intact in UIs. Replace browser-only audio and startup.
+replace('<title>Hush · Integrated Android prototype</title>',
+  '<title>Hush</title><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src \'self\' data: blob:; font-src data: blob:; media-src blob:; connect-src \'self\' blob:; base-uri \'none\'; form-action \'none\'">');
+// The React Native host already consumes the Android system insets.
+html = html.replace(/env\(safe-area-inset-(top|bottom|left|right)\)/g,'0px');
+replace('id="reviewOpen"', 'id="reviewOpen" hidden disabled');
+replace('removed:[],demo:true', 'removed:[],demo:false');
+replace('if(playing){soundTick();', 'if(playing){');
+replace('setInterval(()=>{Almanac.tick();','setInterval(()=>{if(!loaded)return;Almanac.tick();');
+replace('if(playing)remember();if(deck.open', 'if(deck.open');
+replace('if(deadline&&Date.now()>=deadline){deadline=0;if(playing)toggle()}', 'if(deadline&&Date.now()>=deadline)deadline=0');
+replace('if(i===2)deadline=j?', 'if(i===2)device.send({action:"timer",minutes:[0,5,15,30,60][j]});if(i===2)deadline=j?');
+replace('if(i===3)speed=[.5,.75,1,1.25,1.5,2][j]', 'if(i===3){speed=[.5,.75,1,1.25,1.5,2][j];device.send({action:"speed",rate:speed})}');
+replace('if(local===track)audio.currentTime=Sound.position(time);','device.seek(time);');
+replace('if(Sound.toggleFade())return;', '');
+between('function syncSound(){','let selected=[],design=', 'function syncSound(){device.sync(true)}');
+between('function connectAudio(){','function soundTick(){','function connectAudio(){local=-1; songID=fileData[track]?.key||""}');
+between('function soundTick(){','async function openAudio(f)', '');
+replace('snapshot();rotation()', 'snapshot();rotation();device.sync(false)');
+replace(' Look.themeOverride()', ' Look.themeOverride();if(window.device)device.color()');
+replace("btn(step===4?'Done':step===0&&!ids.length?'Silent demo':'Skip'", "btn(step===4?'Done':'Skip'");
+// Android starts Sound Check before React or the media scanner. No second splash.
+between('function launchHush(){','</script>', '');
+replace('</style>', `</style><style>
+html:not(.native-ready),html:not(.native-ready) body{background:#141414!important}
+html:not(.native-ready) body{visibility:hidden!important}
+body>main:has(#homeScroll),body #np,body #settings,body #finder,body #deck,body #al,body #intro,body #soundStudio,body #droid{width:100%;max-width:none}
+body>main:has(#homeScroll){height:100vh;height:100dvh}
+@media(max-width:340px){#editions button{padding-inline:4px}#pins{padding-inline:3px}#pins button{min-width:38px}}
+</style>`);
+replace('if(fileData[i].url)await embedded(i,await audioFile(i))', 'if(fileData[i].url)await device.loadCover(i,true)');
+replace('embedded covers loaded.', 'local covers loaded.');
+replace("let f=await fileDB('cover:'+j);if(!f)continue", "let f=await fileDB('cover:'+j);if(!f&&covers[j]?.startsWith('blob:'))f=await fetch(covers[j]).then(r=>r.blob());if(!f)continue");
+replace("Only the files you choose are added. Add more anytime from Library.","Hush reads audio indexed by Android. Your files stay on your phone.");
+between('function musicActions(setup=false){','function initQueues(){',`function musicActions(){
+ return '<button class="musicPick" onclick="device.access()">'
+   +icon('M2 6H10L13 9H22V20H2Z')+'<span>'+(device.granted?'Rescan library':'Allow music access')+'<small>Music, downloads and folders on this device</small></span><b>＋</b></button>'
+}`);
+between('function initQueues(){','function restore(index,start)', '');
+replace("return {reviewStep,simulate,recovery,recover,busy:", "return {nativeScan(found){ids=found;demo=false;msg=ids.length+' tracks available on this device.';render()},reviewStep,simulate,recovery,recover,busy:");
+replace("a.filter(usable).map(i=>qb(songs[i]+' · '+artists[i],'unhide('+i+','+removed+')')).join('')",
+  "a.filter(usable).map(i=>qb(songs[i]+' · '+artists[i],'unhide('+i+','+removed+')')).join('')+(removed?'':device.legacyHidden())");
+// Unknown durations must not inflate queue time or yield invalid progress styles.
+html=html.replaceAll('time/lengths[track]', 'time/Math.max(1,lengths[track])');
+replace('function clock(t){return Math.floor', "function clock(t){if(!Number.isFinite(t))return '–:––';return Math.floor");
+replace("$('#editions').hidden=!pinned","$('#editions').hidden=true");
+html=html.replace(/<label>Show switcher on Home.*?<\/label>/,"");
+replace("libModal('Artwork','<p>Choose", "libModal('Artwork',(libTarget.length===1?qb('Search artwork online','onlineArtwork()'):'')+'<p>Choose");
+replace('</style>', `</style><style>
+*{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input:not([type=range]),textarea,[contenteditable=true],[contenteditable=true] *{-webkit-user-select:text;user-select:text}
+body #hushChoice{width:100%;max-width:520px;padding:0 20px 18px;overscroll-behavior:contain}
+#hushChoice>div,#hushChoice>button,#artMatches button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:54px;border-bottom:1px solid var(--line);text-align:left}
+#hushChoice>div{position:sticky;top:0;background:var(--paper);font-size:21px}
+#hushChoice>div button{font:600 15px Lato,sans-serif;color:var(--accent);min-height:48px}
+#hushChoice>button{font-size:17px;scroll-margin-top:56px}
+#hushChoice [aria-pressed=true]{font-weight:800}
+#hushChoice [aria-pressed=true]::after{content:'✓';background:var(--ink);color:var(--paper);width:25px;line-height:25px;text-align:center;border-radius:50%;flex:none}
+html[data-ed=print] #hushChoice [aria-pressed=true]::after{border-radius:0}
+#hushChoice button:active{opacity:.6}
+#artMatches button{justify-content:start;padding:8px 0}
+#artMatches img{width:58px;height:58px;object-fit:cover}
+#artMatches>img{display:block;width:min(100%,260px);height:auto;margin:12px auto}
+</style>`);
+replace('https://lrclib.net/api/search?', '/lyrics-search?');
+replace("artists[track]==='Local audio'?'':artists[track]", String.raw`/^(Local audio|Unknown artist|<unknown>)$/i.test(artists[track])?'':artists[track].replace(/ - Topic$/i,'')`);
+replace('if(config.online)queueMicrotask(()=>lookup(true))','');
+replace("if(!r.ok)return show(", "if(!r.ok)return show(r.status===502?'Lyrics search unavailable. Check your connection and try again.':");
+replace('if(!title)return show(', "if(!title)status?.setAttribute('aria-busy','false');if(!title)return show(");
+replace('Choose a picture for \'+libTarget.length+\' tracks.', "Choose a picture for '+libTarget.length+(libTarget.length===1?' track':' tracks')+'.");
+fs.mkdirSync(dir,{recursive:true});
+fs.writeFileSync(path.join(dir,'hush.html'),html);

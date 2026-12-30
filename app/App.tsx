@@ -1,3 +1,4 @@
+import { Surface } from './Surface';
 import { Destinations, pages, type Page } from './Destinations';
 import { Queue } from './Queue';
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
@@ -439,7 +440,9 @@ function Hush() {
 }
 
 export default function App() {
-  return <SafeAreaProvider><Hush /></SafeAreaProvider>;
+  const [legacy, setLegacy] = useState(false);
+  const fallback = useCallback(() => setLegacy(true), []);
+  return <SafeAreaProvider>{legacy ? <Hush /> : <Surface fallback={fallback}/>}</SafeAreaProvider>;
 }
 
 const styles = StyleSheet.create({

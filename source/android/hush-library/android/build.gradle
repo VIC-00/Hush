@@ -13,3 +13,14 @@ dependencies {
   implementation 'androidx.media3:media3-exoplayer:1.8.0'
   implementation 'androidx.media3:media3-session:1.8.0'
 }
+
+// Always build the UI from the approved design, never a hand-maintained copy.
+def designRoot = file('../../../..')
+def uiAssets = layout.buildDirectory.dir('generated/hushAssets')
+def generateHushUi = tasks.register('generateHushUi', Exec) {
+  inputs.files(new File(designRoot,'UIs/Hush-Final.html'), new File(designRoot,'app/build-ui.cjs'), new File(designRoot,'app/native-ui.js'))
+  outputs.dir(uiAssets)
+  commandLine 'node', new File(designRoot,'app/build-ui.cjs'), uiAssets.get().asFile
+}
+android.sourceSets.main.assets.srcDir(uiAssets)
+tasks.named('preBuild').configure { dependsOn generateHushUi }

@@ -1,6 +1,6 @@
 # Hush for Android
 
-Hush is an Expo / React Native app with an Android MediaStore scanner and a Kotlin Media3 playback service. The app starts at music access and opens a searchable library. The design reference and later milestones live in [HUSH-SPEC.md](../HUSH-SPEC.md).
+Hush is an Expo / React Native app with an Android MediaStore scanner and a Kotlin Media3 playback service. The app starts at music access and opens Home. The design reference and later milestones live in [HUSH-SPEC.md](../HUSH-SPEC.md).
 
 ## Build
 
@@ -40,16 +40,46 @@ Run `npm test` for the library sorting, grouping and filtering checks and `npm r
 
 ## Appearance
 
-Tap the palette icon beside the Hush wordmark. Pick Original, Hybrid or Print, then Light, Dark or AMOLED. Follow album colours samples up to six distinct hues from the embedded cover. The chosen fallback applies to missing or neutral covers. Switch adaptation off to keep that colour across tracks. Changes save immediately, including previous edition and brightness choices migrated from 0.3.0.
+Use the edition switcher on Home or open Settings → Appearance. Pick Original, Hybrid or Print, then Light, Dark or AMOLED. Follow album colours samples the cover. Switch adaptation off to set a fixed hue. Changes save immediately, including previous edition and brightness choices migrated from 0.3.0.
 
 Run `npm test` to check preference migration, display modes and foreground contrast. On Android, compare a colourful cover with one without artwork, switch tracks rapidly and restart Hush to verify the appearance and paused queue together.
 
-## Home and navigation (0.5.0)
+## Previous native shell (0.5.0 fallback)
 
 Home is the first destination after media access. The five tabs share the Media3 session. With a current song, tap the miniplayer or swipe up to open Now Playing. Swipe left or right to skip. The dock is hidden during setup and full-screen playback.
 
-Home shows the current queue in playback order. Scrolling In rotation only browses the covers. Fair Shuffle creates a new ordered queue from visible tracks, prioritizing lower playback counts and alternating artists within each count when possible. The percentage shows library coverage since 0.5.0, not progress through the queue.
+Home shows the current queue in playback order. Scrolling In rotation only browses the covers. Fair Shuffle creates a new ordered queue from visible tracks, prioritizing lower playback counts and alternating artists within each count when possible. The percentage tracks the active queue’s heard set.
 
 Playlists are local URI lists. Removing a playlist leaves media files alone. Almanac counts playback starts from this version, including service transitions while the screen is off. Pausing and resuming the same item does not add another start.
 
 To verify navigation, switch tabs during playback, return to a filtered Library and reopen Now Playing from Search. Check that the same queue and position remain. Create a playlist, relaunch and confirm its membership, then check that hiding a track excludes it from the visible list.
+
+## Approved interface (0.6.0)
+
+The Android asset build consumes ../UIs/Hush-Final.html directly. Keep the file and its font licence intact. Changes to the design belong in that approved reference only after review. Run npm test to regenerate the test copy and check the stylesheet and native integration anchors.
+
+- build-ui.cjs removes the demo catalogue, browser playback loop and review launcher, substitutes Android media access and consumes insets in the React Native safe area.
+- Surface.tsx sends MediaStore metadata and Media3 snapshots into HushSurface.kt. The WebView only serves the packaged document and the indexed cover endpoint. Network, direct file and content access are disabled. No JavaScript interface is injected.
+- native-ui.js maps stable local URIs to presentation IDs. Media3 handles audio and persists the current queue. A private WebView origin holds edition settings, playlists, favourite and hidden song IDs, and presentation state. The 0.5.0 settings and lists are imported on first use.
+- The previous React Native view remains an emergency fallback if the WebView fails to initialise. Its settings and playlist storage do not mirror later changes in the web renderer.
+- The design includes controls beyond the current native engine. Visualizations, browser audio effects, file import/export, online features and Android integration previews are not evidence of native support. Verify those separately before release.
+
+## Android launch and artwork (0.7.0)
+
+HushLaunch.kt is installed into the generated app by configure-window.cjs via the Expo config plugin. Run the offline prebuild again after editing these window sources. Android owns the launch animation. HushSurface releases it on the WebView visual-state callback after the first catalogue is rendered. Android system bars stay hidden in Hush and can be summoned by an edge swipe. The display cutout keeps its safe area.
+
+Covers load on demand. Hush checks embedded artwork, Android track thumbnails, then album artwork, caching local JPEGs by track revision. In Library → Tools → Tags & artwork, Find local artwork scans remaining tracks. When no picture is present, assign artwork through the song menu. Images chosen through Android’s local document picker are stored in Hush. No files are retagged and no online artwork service is used.
+
+To check startup, compare a recorded cold launch before and after upgrading. Confirm that Sound Check fills the screen while the catalogue loads and that the first visible Home frame has the saved edition. Verify that the queue, paused state and position survive, the camera inset matches Home and the navigation buttons can be revealed temporarily.
+
+## Hush 0.8.0
+
+Home keeps theme selection in Settings. Single-choice lists open in a themed sheet. Long presses leave text selection available in editable fields.
+
+To find a missing cover, use Library → Sort & filter → Show → Missing artwork. Open one song’s menu → Change artwork → Search artwork online. Edit the search terms, then tap Search online. This sends those words to Apple’s iTunes Search and requests up to six artwork thumbnails from Apple. Tap a thumbnail for a larger preview and Use this cover to save a local copy. No background lookup runs during library scans. This uses the existing custom artwork store and leaves audio files unchanged.
+
+Test on Android with a long list, Back, a filter change, seeking and input selection. Verify a saved cover after restart. Live search requires a connection.
+
+## Lyrics in 0.9.0
+
+Open Now Playing → Lyrics → Find or add lyrics. Search LRCLIB by title and optional artist. Choose a synced or plain result to save it in Hush for the current track. Automatic lookup is optional and saves only missing lyrics with matching title, artist and duration within four seconds. The native gateway sends search words to LRCLIB over HTTPS, with redirects disabled and a 2 MB response limit. Audio stays on the device.

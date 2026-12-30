@@ -1,4 +1,4 @@
-const { withDangerousMod, withProjectBuildGradle } = require('expo/config-plugins');
+const { withFinalizedMod, withProjectBuildGradle } = require('expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
 
@@ -19,7 +19,8 @@ subprojects { project ->
 `;
     return project;
   });
-  return withDangerousMod(config, ['android', async project => {
+  return withFinalizedMod(config, ['android', async project => {
+    require('./configure-window.cjs')(project.modRequest.platformProjectRoot);
     const res = path.join(project.modRequest.platformProjectRoot, 'app/src/main/res');
     const folder = path.join(res, 'mipmap-anydpi-v24');
     fs.mkdirSync(folder, { recursive: true });

@@ -1,10 +1,10 @@
 {
   "name": "hush-player",
-  "version": "0.5.0",
+  "version": "0.9.0",
   "private": true,
   "main": "index.ts",
   "scripts": {
-    "test": "tsc library.ts theme.ts --baseUrl node_modules --module commonjs --target es2022 --skipLibCheck --outDir .test-build && node --test tests/*.test.mjs",
+    "test": "tsc library.ts theme.ts --baseUrl node_modules --module commonjs --target es2022 --skipLibCheck --outDir .test-build && node build-ui.cjs .test-build && node --test tests/*.test.mjs",
     "start": "expo start",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
