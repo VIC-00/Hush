@@ -24,6 +24,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 
+@androidx.media3.common.util.UnstableApi
 class HushLibraryModule : Module() {
   private val context: Context
     get() = requireNotNull(appContext.reactContext).applicationContext
@@ -52,22 +53,42 @@ class HushLibraryModule : Module() {
     return null
   }
 
-  private fun accent(bitmap: Bitmap): Int {
+  private val palettes = android.util.LruCache<String, List<Int>>(128)
+
+  // Weight hue bins by chroma, then keep distinct peaks in prominence order.
+  private fun swatches(bitmap: Bitmap): List<Int> {
     val hsv = FloatArray(3)
-    var best = 0x809BC0
-    var bestScore = 0f
-    for (x in 0 until bitmap.width step maxOf(1, bitmap.width / 12)) {
-      for (y in 0 until bitmap.height step maxOf(1, bitmap.height / 12)) {
+    val bins = Array(72) { DoubleArray(4) }
+    for (x in 0 until bitmap.width step maxOf(1, bitmap.width / 64)) {
+      for (y in 0 until bitmap.height step maxOf(1, bitmap.height / 64)) {
         val color = bitmap.getPixel(x, y)
         Color.colorToHSV(color, hsv)
-        val score = hsv[1] * hsv[2]
-        if (score > bestScore) {
-          best = color and 0xffffff
-          bestScore = score
-        }
+        val chroma = hsv[1] * hsv[2] * 255
+        if (chroma < 7 || hsv[2] < .07f) continue
+        val bin = bins[((hsv[0] + 2.5f) / 5).toInt() % 72]
+        val weight = Math.pow(chroma.toDouble(), 1.28)
+        bin[0] += weight
+        bin[1] += Color.red(color) * weight
+        bin[2] += Color.green(color) * weight
+        bin[3] += Color.blue(color) * weight
       }
     }
-    return best
+    val scores = bins.indices.map { i ->
+      bins[i][0] + .7 * (bins[(i+71)%72][0] + bins[(i+1)%72][0]) +
+        .32 * (bins[(i+70)%72][0] + bins[(i+2)%72][0])
+    }
+    val chosen = mutableListOf<Int>()
+    for (i in scores.indices.sortedByDescending { scores[it] }) {
+      if (bins[i][0] == 0.0 || scores[i] < scores[chosen.firstOrNull() ?: i] * .035) continue
+      if (chosen.any { kotlin.math.abs(it-i) !in 5..67 }) continue
+      chosen.add(i)
+      if (chosen.size == 6) break
+    }
+    return chosen.map { i ->
+      val bin = bins[i]
+      fun channel(n: Int) = (bin[n] / bin[0]).toInt().coerceIn(0, 255)
+      Color.rgb(channel(1), channel(2), channel(3)) and 0xffffff
+    }
   }
 
   private fun item(row: Map<String, Any>): MediaItem {
@@ -87,6 +108,15 @@ class HushLibraryModule : Module() {
       connection = null
     }
 
+    Function("playlists") {
+      context.getSharedPreferences("hush.player", Context.MODE_PRIVATE).getString("lists", "[]") ?: "[]"
+    }
+    Function("savePlaylists") { json: String ->
+      context.getSharedPreferences("hush.player", Context.MODE_PRIVATE).edit().putString("lists", json).apply()
+    }
+    AsyncFunction("counts") {
+      context.getSharedPreferences("hush.plays", Context.MODE_PRIVATE).all.filterKeys { it != "revision" }
+    }
     Function("appearance") {
       context.getSharedPreferences("hush.player", Context.MODE_PRIVATE)
         .getString("appearance", "Print-light") ?: "Print-light"
@@ -98,7 +128,13 @@ class HushLibraryModule : Module() {
 
     AsyncFunction("playerState") {
       val player = controller() ?: return@AsyncFunction null
+      val recovery = PlaybackService.recovery
+      val snapshot = library
+      if (snapshot.isNotEmpty()) recovery?.restore { snapshot[it]?.mediaItem }
       mapOf(
+        "revision" to context.getSharedPreferences("hush.plays", Context.MODE_PRIVATE).getInt("revision", 0),
+        "sleepMs" to (recovery?.remaining ?: 0.0),
+        "count" to player.mediaItemCount,
         "uri" to player.currentMediaItem?.mediaId,
         "playing" to player.isPlaying,
         "ready" to (player.playWhenReady && player.playbackState != Player.STATE_ENDED),
@@ -110,15 +146,39 @@ class HushLibraryModule : Module() {
       )
     }.runOnQueue(Queues.MAIN)
 
-    AsyncFunction("playQueue") { uris: List<String>, start: String ->
+    AsyncFunction("playQueue") { uris: List<String>, start: String, ordered: Boolean ->
       val player = checkNotNull(controller()) { "Player is reconnecting" }
       val snapshot = library
       val items = uris.mapNotNull { snapshot[it]?.mediaItem }
       val index = items.indexOfFirst { it.mediaId == start }
       check(index >= 0) { "Track unavailable. Refresh your library." }
+      if (ordered) {
+        player.shuffleModeEnabled = false
+        player.repeatMode = Player.REPEAT_MODE_OFF
+      }
       player.setMediaItems(items, index, 0L)
       player.prepare()
       player.play()
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("queue") {
+      val recovery = checkNotNull(PlaybackService.recovery)
+      val player = recovery.player
+      recovery.order(player.shuffleModeEnabled).map { player.getMediaItemAt(it).mediaId }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("editQueue") { action: String, uri: String ->
+      val player = checkNotNull(PlaybackService.recovery).player
+      val index = (0 until player.mediaItemCount).first { player.getMediaItemAt(it).mediaId == uri }
+      when (action) {
+        "remove" -> player.removeMediaItem(index)
+        "play" -> {
+          player.seekToDefaultPosition(index)
+          if (player.playbackState == Player.STATE_IDLE) player.prepare()
+          player.play()
+        }
+      }
+      Unit
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("control") { action: String, value: Double ->
@@ -147,6 +207,7 @@ class HushLibraryModule : Module() {
         "seek" -> player.seekTo(value.toLong().coerceAtLeast(0))
         "shuffle" -> player.shuffleModeEnabled = !player.shuffleModeEnabled
         "repeat" -> player.repeatMode = (player.repeatMode + 1) % 3
+        "timer" -> PlaybackService.recovery?.timer(value.toInt().coerceIn(0, 180))
         "stop" -> player.clearMediaItems()
       }
       Unit
@@ -182,11 +243,13 @@ class HushLibraryModule : Module() {
           retriever.release()
         }
       }
-      val sample = BitmapFactory.decodeFile(target.path, BitmapFactory.Options().apply { inSampleSize = 8 })
-        ?: return@AsyncFunction null
-      val color = accent(sample)
-      sample.recycle()
-      mapOf("uri" to Uri.fromFile(target).toString(), "color" to color)
+      val colors = palettes.get(target.name) ?: run {
+        val sample = BitmapFactory.decodeFile(target.path, BitmapFactory.Options().apply { inSampleSize = 8 })
+          ?: return@AsyncFunction null
+        try { swatches(sample).also { palettes.put(target.name, it) } }
+        finally { sample.recycle() }
+      }
+      mapOf("uri" to Uri.fromFile(target).toString(), "colors" to colors)
     }
 
     AsyncFunction("scan") {
@@ -200,28 +263,42 @@ class HushLibraryModule : Module() {
         else setOf("external")
       val rows = mutableListOf<Map<String, Any>>()
       val failures = mutableListOf<String>()
-      for (volume in volumes) {
-        val collection = Audio.getContentUri(volume)
-        val columns = arrayOf(Audio._ID, Audio.DISPLAY_NAME, Audio.TITLE, Audio.ARTIST,
-          Audio.ALBUM, Audio.DURATION, Audio.IS_MUSIC, Audio.SIZE, Audio.DATE_MODIFIED)
-        try {
-          val cursor = context.contentResolver.query(collection, columns, null, null, null)
-          if (cursor == null) { failures.add(volume); continue }
-          cursor.use { c ->
-            while (c.moveToNext()) {
-              val uri = ContentUris.withAppendedId(collection, c.getLong(0)).toString()
-              if (uri in hidden) continue
-              rows.add(mapOf(
-                "uri" to uri, "filename" to c.getString(1).orEmpty(),
-                "title" to (c.getString(2)?.takeIf { it.isNotBlank() } ?: c.getString(1).orEmpty()),
-                "artist" to c.getString(3).orEmpty(), "album" to c.getString(4).orEmpty(),
-                "durationMs" to c.getLong(5).toDouble(), "music" to (c.getInt(6) != 0),
-                "size" to c.getLong(7).toDouble(), "modified" to c.getLong(8).toDouble()))
+      LibraryIndex(context).use { index ->
+        for (volume in volumes) {
+          val collection = Audio.getContentUri(volume)
+          val columns = arrayOf(Audio._ID, Audio.DISPLAY_NAME, Audio.TITLE, Audio.ARTIST,
+            Audio.ALBUM, Audio.DURATION, Audio.IS_MUSIC, Audio.SIZE, Audio.DATE_MODIFIED,
+            if (Build.VERSION.SDK_INT >= 29) Audio.RELATIVE_PATH else Audio.DATA, Audio.YEAR, Audio.DATE_ADDED)
+          val batch = mutableListOf<Map<String, Any>>()
+          try {
+            val cursor = context.contentResolver.query(collection, columns, null, null, null)
+            checkNotNull(cursor)
+            cursor.use { c ->
+              while (c.moveToNext()) {
+                val uri = ContentUris.withAppendedId(collection, c.getLong(0)).toString()
+                val path = c.getString(9).orEmpty()
+                val folder = if (Build.VERSION.SDK_INT >= 29) path.trimEnd('/') else path.substringBeforeLast('/', "")
+                batch.add(mapOf(
+                  "folder" to folder.ifBlank { "/" }, "volume" to volume,
+                  "year" to c.getInt(10), "added" to c.getLong(11).toDouble(),
+                  "uri" to uri, "filename" to c.getString(1).orEmpty(),
+                  "title" to (c.getString(2)?.takeIf { it.isNotBlank() } ?: c.getString(1).orEmpty()),
+                  "artist" to c.getString(3).orEmpty(), "album" to c.getString(4).orEmpty(),
+                  "durationMs" to c.getLong(5).toDouble(), "music" to (c.getInt(6) != 0),
+                  "size" to c.getLong(7).toDouble(), "modified" to c.getLong(8).toDouble()))
+              }
             }
-          }
-        } catch (e: SecurityException) { throw e }
-          catch (e: RuntimeException) { failures.add(volume) }
+          } catch (e: SecurityException) { throw e }
+            catch (e: RuntimeException) {
+              failures.add(volume)
+              rows.addAll(index.cached(volume))
+              continue
+            }
+          index.replace(volume, batch)
+          rows.addAll(batch)
+        }
       }
+      rows.removeAll { it["uri"] in hidden }
       library = rows.associate { row ->
         val media = item(row)
         media.mediaId to Entry(media, "${row["size"]}-${row["modified"]}")
@@ -231,7 +308,15 @@ class HushLibraryModule : Module() {
     }
     AsyncFunction("hide") { uri: String, label: String ->
       val prefs = context.getSharedPreferences("hush.hidden", Context.MODE_PRIVATE)
-      prefs.edit().putString(uri, label).commit()
+      check(prefs.edit().putString(uri, label).commit())
+      android.os.Handler(android.os.Looper.getMainLooper()).post {
+        controller()?.let { player ->
+          for (i in player.mediaItemCount - 1 downTo 0) {
+            if (player.getMediaItemAt(i).mediaId == uri) player.removeMediaItem(i)
+          }
+        }
+      }
+      true
     }
     AsyncFunction("restore") { uri: String ->
       context.getSharedPreferences("hush.hidden", Context.MODE_PRIVATE).edit().remove(uri).commit()

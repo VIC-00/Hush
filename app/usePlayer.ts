@@ -73,7 +73,7 @@ export function usePlayer() {
     };
   }, [scan]);
 
-  async function send(operation: Promise<void>) {
+  const send = useCallback(async (operation: Promise<void>) => {
     try {
       setNotice('');
       await operation;
@@ -81,9 +81,9 @@ export function usePlayer() {
     } catch {
       setNotice('Could not play this track. Refresh the library and try again.');
     }
-  }
-  const start = (songs: Song[], uri: string) => send(playback.playQueue(songs.map(song => song.uri), uri));
-  const control = (action: Parameters<typeof playback.control>[0], value = 0) =>
-    send(playback.control(action, value));
+  }, []);
+  const start = useCallback((songs: Song[], uri: string, ordered = false) => send(playback.playQueue(songs.map(song => song.uri), uri, ordered)), [send]);
+  const control = useCallback((action: Parameters<typeof playback.control>[0], value = 0) =>
+    send(playback.control(action, value)), [send]);
   return { tracks, access, state, scanning, scan, control, start, notice };
 }

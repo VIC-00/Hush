@@ -4,6 +4,10 @@ import { requireNativeModule } from 'expo-modules-core'
 export type Song = {
   uri: string
   filename: string
+  volume: string
+  folder: string
+  year: number
+  added: number
   title: string
   artist: string
   album: string
@@ -41,6 +45,9 @@ export const restoreTrack = (uri: string) => scanner().restore(uri)
 
 export type Playback = {
   uri: string | null
+  count: number
+  revision: number
+  sleepMs: number
   playing: boolean
   ready: boolean
   shuffle: boolean
@@ -50,15 +57,20 @@ export type Playback = {
   error: string | null
 }
 
-type Command = 'toggle' | 'previous' | 'next' | 'seek' | 'repeat' | 'shuffle' | 'stop'
+type Command = 'toggle' | 'previous' | 'next' | 'seek' | 'repeat' | 'shuffle' | 'stop' | 'timer'
 
 type Player = {
+  playlists(): string
+  savePlaylists(json: string): void
+  counts(): Promise<Record<string, number>>
   appearance(): string
   setAppearance(value: string): void
   playerState(): Promise<Playback | null>
-  playQueue(uris: string[], start: string): Promise<void>
+  queue(): Promise<string[]>
+  editQueue(action: 'play' | 'remove', uri: string): Promise<void>
+  playQueue(uris: string[], start: string, ordered: boolean): Promise<void>
   control(command: Command, value: number): Promise<void>
-  artwork(uri: string): Promise<{ uri: string; color: number } | null>
+  artwork(uri: string): Promise<{ uri: string; colors: number[] } | null>
 }
 
 export const playback = requireNativeModule<Player>('HushLibrary')

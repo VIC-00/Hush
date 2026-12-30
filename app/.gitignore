@@ -4,3 +4,4 @@ android/
 dist/
 *.apk
 *.jks
+.test-build/
