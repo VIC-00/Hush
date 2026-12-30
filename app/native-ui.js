@@ -96,7 +96,7 @@ window.device = (() => {
   }
 
   // Load visible artwork only. The full library pass is an explicit Library Tools action.
-  const attempted=new Set(), loading=new Map();
+  const attempted=new Set(), loading=new Map(), coverIds=new Map();
   async function resolveCover(i){
     const info=meta(i);
     const manual=info.source==='Custom'||info.source==='Album';
@@ -117,7 +117,7 @@ window.device = (() => {
     image.src=url;
     try{await image.decode();}catch{URL.revokeObjectURL(url);return false;}
     if(covers[i]!==old){URL.revokeObjectURL(url);return false;}
-    covers[i]=url;info.art=true;cache.delete(i);
+    coverIds.delete(old);coverIds.set(url,i);covers[i]=url;info.art=true;cache.delete(i);
     if(!manual)info.source='Device';
     for(const node of document.images)if(node.getAttribute('src')===old)node.src=url;
     if(old?.startsWith('blob:'))URL.revokeObjectURL(old);
@@ -143,7 +143,7 @@ window.device = (() => {
     for(const image of document.querySelectorAll('img:not([data-hush-id])')){
       const src=image.getAttribute('src');
       if(!src)continue;
-      const i=covers.indexOf(src);
+      const i=coverIds.get(src)??covers.indexOf(src);
       if(i<6)continue;
       image.dataset.hushId=i;
       observer.observe(image);
@@ -183,7 +183,7 @@ window.device = (() => {
       songs[i]=old.title||t.title;artists[i]=old.artist||t.artist;lengths[i]=Number.isSafeInteger(t.durationMs)&&t.durationMs>0 ? t.durationMs/1000 : 0;
       if(!attempted.has(i)){
         if(covers[i]?.startsWith('blob:'))URL.revokeObjectURL(covers[i]);
-        covers[i]=defaultCover(i)+'#'+i;
+        coverIds.delete(covers[i]);covers[i]=defaultCover(i)+'#'+i;coverIds.set(covers[i],i);
         if(!old.source)old.art=false;
       }
       if(importing && m.plays[t.uri] && !usage[i])usage[i]={count:m.plays[t.uri],last:0};
@@ -225,7 +225,15 @@ window.device = (() => {
       }
       Care.init();Look.init();
       new MutationObserver(changes=>{
-        if (changes.some(c=>[...c.addedNodes].some(n=>n.nodeType===1)))observe();
+        let added=false;
+        for(const change of changes){
+          for(const n of change.removedNodes)if(n.nodeType===1){
+            if(n.tagName==='IMG')observer.unobserve(n);
+            for(const image of n.querySelectorAll('img[data-hush-id]'))observer.unobserve(image);
+          }
+          if(!added)added=[...change.addedNodes].some(n=>n.nodeType===1&&(n.tagName==='IMG'||n.querySelector('img')));
+        }
+        if(added)observe();
       }).observe(document.body,{childList:true,subtree:true});
     }
     loaded=true;started=true;
@@ -285,7 +293,7 @@ function chooseHushOption(field){
  if(field.disabled||hushChoice.open)return;
  const label=field.labels?.[0]?.cloneNode(true);
  label?.querySelectorAll('select').forEach(n=>n.remove());
- hushChoice.innerHTML='<div><strong id="choiceTitle"></strong><button type="button">Cancel</button></div>';
+ hushChoice.innerHTML='<div class="sheetBar"><strong id="choiceTitle"></strong><button type="button">Cancel</button></div>';
  hushChoice.querySelector('strong').textContent=field.getAttribute('aria-label')||label?.textContent.trim()||'Choose an option';
  hushChoice.querySelector('button').onclick=()=>hushChoice.close();
  for(const option of field.options){
@@ -322,7 +330,8 @@ document.addEventListener('contextmenu',e=>{
 
 function onlineArtwork(){
  const id=libTarget[0];
- const term=[artists[id].replace(/ - Topic$/i,''),songs[id]].join(' ').trim();
+ const parsed=Care.trackCoverTerms(id);
+ const term=parsed?[parsed.artist,parsed.title].filter(Boolean).join(" "):songs[id];
  libModal('Search artwork','<p>Uses mobile data or Wi-Fi. Only the search words go to Apple’s iTunes Search. Tap a cover to preview it before saving.</p><label>Search<input id="artWords"></label>'+qb('Search online','searchArtwork()')+'<div id="artMatches" aria-live="polite"></div>');
  $('#artWords').value=term;
 }
@@ -362,3 +371,60 @@ async function searchArtwork(){
    }
  }catch{box.textContent='Search unavailable. Check your connection and try again.'}
 }
+
+// Preserve full scroll extent and indices while mounting only nearby rows.
+function mountRows(host,count,height,render,lead,empty,restore){
+ host._releaseRows?.();host._releaseRows=host._jumpRow=null;
+ if(!height||count<=32){
+   host.innerHTML=lead+Array.from({length:count},(_,k)=>render(k)).join('')||empty();
+   host.scrollTop=restore;return;
+ }
+ const size=12,step=size*height,blocks=[],live=new Set();
+ host.innerHTML=lead;
+ const fragment=document.createDocumentFragment();
+ for(let i=0;i<count;i+=size){
+   const block=document.createElement('div');
+   block.className='rowBlock';
+   block.style.height=Math.min(size,count-i)*height+'px';
+   block.style.setProperty('--rowHeight',height+'px');
+   blocks.push(block);fragment.append(block);
+ }
+ host.append(fragment);
+ let frame=0;
+ function paint(){
+   frame=0;
+   const top=Math.max(0,host.scrollTop-blocks[0].offsetTop);
+   const first=Math.max(0,Math.floor(top/step)-1);
+   const end=Math.min(blocks.length-1,Math.floor((top+host.clientHeight)/step)+1);
+   for(const j of live)if(j<first||j>end){
+     blocks[j].replaceChildren();live.delete(j);
+   }
+   for(let j=first;j<=end;j++){
+     if(live.has(j))continue;
+     let body='';
+     for(let k=j*size;k<Math.min(count,(j+1)*size);k++)body+=render(k);
+     blocks[j].innerHTML=body;live.add(j);
+   }
+ }
+ const schedule=()=>{if(!frame)frame=requestAnimationFrame(paint)};
+ const resize=new ResizeObserver(schedule);
+ resize.observe(host);
+ host.addEventListener('scroll',schedule,{passive:true});
+ host._jumpRow=i=>{host.scrollTop=blocks[0].offsetTop+i*height;schedule()};
+ host._releaseRows=()=>{
+   host.removeEventListener('scroll',schedule);
+   resize.disconnect();cancelAnimationFrame(frame);
+ };
+ host.scrollTop=restore;paint();
+}
+
+// Use identical header geometry without replacing the prototype's event handlers.
+for(const [id,body] of [['sheet','sheetBody'],['panel','content'],['qbox','boxBody']]){
+ const dialog=document.getElementById(id);
+ const bar=document.createElement('div');
+ bar.className='sheetBar';
+ while(dialog.firstElementChild.id!==body)bar.append(dialog.firstElementChild);
+ dialog.prepend(bar);
+}
+document.querySelector('#studio header').classList.add('sheetBar');
+document.querySelector('#libraryBox .libtop').classList.add('sheetBar');

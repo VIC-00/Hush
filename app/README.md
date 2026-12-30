@@ -83,3 +83,13 @@ Test on Android with a long list, Back, a filter change, seeking and input selec
 ## Lyrics in 0.9.0
 
 Open Now Playing → Lyrics → Find or add lyrics. Search LRCLIB by title and optional artist. Choose a synced or plain result to save it in Hush for the current track. Automatic lookup is optional and saves only missing lyrics with matching title, artist and duration within four seconds. The native gateway sends search words to LRCLIB over HTTPS, with redirects disabled and a 2 MB response limit. Audio stays on the device.
+
+## Bulk artwork in 0.10.0
+
+Library → Tools → Tags & artwork → Download missing covers → Search & download starts a foreground scan. Keep the panel open. Stop or leave the panel to end the run. Run it again to check tracks still missing covers. Saved covers stay in Hush.
+
+For tracks without local art, Hush sends artist and title to Apple’s iTunes Search over Wi-Fi or mobile data. Searches are spaced by at least 3.2 seconds. A download requires matching title and artist and duration within ten seconds. Version 0.11.0 recognizes artist and title pairs and music download naming patterns when artist tags are absent. Matching albums, singles and close durations rank higher. Recording names, ambiguous matches and failed searches remain for review. Three consecutive request failures end the run.
+
+In 0.11.1, collaborations with a matching lead artist and title require duration agreement within four seconds when the artist credits differ. Review missing covers shows the latest session’s search notes. Opening a song’s manual artwork search uses the same filename cleanup. You can still edit the suggested terms before searching.
+
+Version 0.11.2 also checks the original filename for music download patterns if display formatting removed the artist or download markers. It leaves the displayed track name unchanged.

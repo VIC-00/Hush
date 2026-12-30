@@ -83,5 +83,34 @@ replace('if(config.online)queueMicrotask(()=>lookup(true))','');
 replace("if(!r.ok)return show(", "if(!r.ok)return show(r.status===502?'Lyrics search unavailable. Check your connection and try again.':");
 replace('if(!title)return show(', "if(!title)status?.setAttribute('aria-busy','false');if(!title)return show(");
 replace('Choose a picture for \'+libTarget.length+\' tracks.', "Choose a picture for '+libTarget.length+(libTarget.length===1?' track':' tracks')+'.");
+replace('function batch(mode){',fs.readFileSync(path.join(__dirname,'bulk-art.js'),'utf8')+'\nfunction batch(mode){');
+replace('init,home,art,clean,','init,home,art,bulkArtwork,downloadArtwork,trackCoverTerms,clean,');
+replace("button('Find local artwork'", "button('Download missing covers','bulkArtwork()',no.length+' missing · Search online automatically')+button('Find local artwork'");
+replace("todo.map(i=>tile(i,artists[i]+' · '+(meta(i).album||meta(i).name)))","todo.map(i=>tile(i,mode?artists[i]+' · '+(meta(i).album||meta(i).name):missingDetail(i)))");
+replace('function enterLib(){','function enterLib(defer=false){');
+replace(' refreshLib(true)\n}\nfunction leaveLib()', ' if(!defer)refreshLib(true)\n}\nfunction leaveLib()');
+replace('enterLib()\n if(tabs.has(i))','enterLib(true)\n if(tabs.has(i))');
+between(" move(i?$('#collection')"," sync()\n}",'');
+replace("move($('#qrows'),[{opacity:.65,translate:'0 13px'},{opacity:1,translate:'0 0'}],330)",'');
+replace("function jumpLetter(j){","function jumpLetter(j){if(shelf._jumpRow)return shelf._jumpRow(j);");
+replace("let [y,x]=scrolled[cat+'|'+group]||[oldY,oldX];shelf.scrollTop=keep?y:0;", '');
+replace(' shelf.innerHTML=libraryLead(grouped)+(grouped?groups.map(([k,arr],j)=>',
+ " let [y,x]=scrolled[cat+'|'+group]||[oldY,oldX]\n const groupRow=([k,arr],j)=>");
+replace(").join(''):shown.map(libRow).join(''))||libraryBlank()",
+ `
+ const rows=grouped?groups:shown
+ const height=grouped?64:[64,42,0,76,0,0][lp.layout]
+ mountRows(shelf,rows.length,height,j=>grouped?groupRow(rows[j],j):libRow(rows[j]),libraryLead(grouped),libraryBlank,keep?y:0)`);
+replace(" $('#qrows').innerHTML=ids.map((i,k)=>{",` const host=$('#qrows')
+ const keys=ids.map((_,k)=>k).filter(k=>!term||(songs[ids[k]]+' '+artists[ids[k]]).toLowerCase().includes(term))
+ mountRows(host,keys.length,62,j=>{
+ const k=keys[j],i=ids[k]`);
+replace(" if(!(songs[i]+' '+artists[i]).toLowerCase().includes(term))return ''",'');
+replace(" }).join('')||qBlank(term)", " },'',()=>qBlank(term),term?0:host.scrollTop)");
+replace("let m=meta(i);return [songs[i],m.added", "let m=meta(i);if(sort===0)return songs[i];if(sort===1)return m.added||0;return [songs[i],m.added");
+replace("seen.filter(i=>current().ids.includes(i)).length","seen.filter(Set.prototype.has,new Set(current().ids)).length");
+replace("if(!loaded)return;Almanac.tick();","if(!loaded||!playing||document.hidden)return;Almanac.tick();");
+replace('}tick()},100)','}tick()},500)');
+replace('<main>', '<style>'+fs.readFileSync(path.join(__dirname,'android-ui.css'),'utf8')+'</style><main>');
 fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,'hush.html'),html);

@@ -38,3 +38,14 @@ test('lyrics use the local gateway, opt-in playback and track checks', () => {
   assert.ok(!page.includes("fetch('https://lrclib.net"));
   for(const marker of ['!playing || !config.online','exact(x)&&close(x)','id()!==lrKey','if(doc().raw)return','searchOnPlayback();'])assert.ok(page.includes(marker),marker);
 });
+
+test('large Library and Queue lists use bounded blocks and one tab refresh',()=>{
+ const page=readFileSync('.test-build/hush.html','utf8');
+ for(const token of ['mountRows(shelf,','mountRows(host,keys.length','enterLib(true)','shelf._jumpRow(j)','host._releaseRows?.()','coverIds.get(src)'])assert.ok(page.includes(token),token);
+ assert.ok(!page.includes("$('#qrows').innerHTML=ids.map"));
+});
+
+test('action sheets share a header, form sizing and motion-aware backgrounds',()=>{
+ const page=readFileSync('.test-build/hush.html','utf8');
+ for(const marker of ['#sheet,#panel,#libraryBox,#studio,#qbox,#hushChoice','height:min(82dvh,720px)','form:has(#titleLookup)','@keyframes hushFloat','prefers-reduced-motion:reduce','sheetBar'])assert.ok(page.includes(marker),marker);
+});

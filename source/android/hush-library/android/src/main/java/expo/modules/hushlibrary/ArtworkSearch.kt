@@ -47,7 +47,9 @@ internal object ArtworkSearch {
         val art = row.optString("artworkUrl100")
         if (!allowed.matches(art) || !seen.add(art)) continue
         val label = row.optString("artistName") + " · " + row.optString("collectionName")
-        matches.put(JSONObject().put("label", label).put("url", art))
+        matches.put(JSONObject().put("label", label).put("url", art)
+          .put("title", row.optString("trackName")).put("artist", row.optString("artistName"))
+          .put("album", row.optString("collectionName")).put("ms", row.optLong("trackTimeMillis")))
         if (matches.length() == 6) break
       }
       WebResourceResponse("application/json", "UTF-8", matches.toString().byteInputStream())
