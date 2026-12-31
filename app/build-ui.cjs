@@ -112,5 +112,24 @@ replace("seen.filter(i=>current().ids.includes(i)).length","seen.filter(Set.prot
 replace("if(!loaded)return;Almanac.tick();","if(!loaded||!playing||document.hidden)return;Almanac.tick();");
 replace('}tick()},100)','}tick()},500)');
 replace('<main>', '<style>'+fs.readFileSync(path.join(__dirname,'android-ui.css'),'utf8')+'</style><main>');
+// Avoid serializing the entire metadata collection on a tab change.
+replace("if(libActive)markNav(i===6?2:1);cat=i;", "if(libActive)markNav(i===6?2:1);const changed=cat!==i;cat=i;");
+replace(" saveLP();refreshLib()\n}\nfunction enterLib", " if(changed)saveLP();refreshLib()\n}\nfunction enterLib");
+replace("randomLib=f.random.slice();checked.clear();selectLib=false;saveLP();refreshLib();", "randomLib=f.random.slice();checked.clear();selectLib=false;if(lp.cat!==cat)saveLP();refreshLib();");
+replace("if(b&&!b.disabled)move(b,", "if(b&&!b.disabled&&!b.closest('nav,#openQueue'))move(b,");
+replace('stopFade();playing=!playing;syncSound();draw();pulse()', 'device.transport()');
+replace("if(b&&!b.disabled&&!b.closest('nav,#openQueue'))move(b,", "if(b&&!b.disabled&&!b.closest('nav,#openQueue,.toggle,.orbit,#switch,#qplay,#sPlay'))move(b,");
+between('function remember(){','function musicActions(',`function remember(){
+ if(!loaded)return
+ snapshot();rotation();device.sync(false)
+ clearTimeout(remember.pending)
+ remember.pending=setTimeout(flushSessions,150)
+}
+function flushSessions(){
+ clearTimeout(remember.pending)
+ try{localStorage.setItem('hush.final.hush.deck.v1',JSON.stringify({queues,activeQ,usage,recentAll}));storageOK=true}catch{storageOK=false}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&loaded)flushSessions()})
+`);
 fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,'hush.html'),html);

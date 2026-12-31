@@ -49,6 +49,7 @@ export type Playback = {
   revision: number
   sleepMs: number
   playing: boolean
+  buffering?: boolean
   ready: boolean
   shuffle: boolean
   repeat: number

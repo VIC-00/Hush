@@ -143,6 +143,15 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
 
   private fun command(m: JSONObject) {
     when (val action = m.getString("action")) {
+      "timing" -> {
+        val key = m.optString("key")
+        if (key in listOf("tab0","tab1","tab2","tab3","tab4","queue")) {
+          val frame = m.optInt("frame")
+          val total = m.optInt("total")
+          android.util.Log.i("HushTiming", "$key $frame $total")
+        }
+        return
+      }
       "ready" -> { ready = true; publish(); return }
       "restore" -> {
         val prefs = context.getSharedPreferences("hush.hidden",Context.MODE_PRIVATE)

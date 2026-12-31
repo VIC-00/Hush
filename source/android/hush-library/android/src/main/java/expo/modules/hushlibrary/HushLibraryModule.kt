@@ -212,6 +212,7 @@ class HushLibraryModule : Module() {
         "count" to player.mediaItemCount,
         "uri" to player.currentMediaItem?.mediaId,
         "playing" to player.isPlaying,
+        "buffering" to (player.playbackState == Player.STATE_BUFFERING),
         "ready" to (player.playWhenReady && player.playbackState != Player.STATE_ENDED),
         "shuffle" to player.shuffleModeEnabled,
         "repeat" to player.repeatMode,

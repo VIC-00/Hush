@@ -58,6 +58,50 @@ window.device = (() => {
     if(lastSpeed!==speed){lastSpeed=speed;send({action:'speed',rate:speed});}
     resetSync();
   }
+  // Keep ordinary transport taps independent of queue size. Only a first play
+  // without a native playlist needs to send the full list.
+  let intent=null;
+  function refreshTransport(){
+    const symbol=playing?icon('M7 6q1-2 3 0v12q-2 2-3 0zM15 6q1-2 3 0v12q-2 2-3 0z',true):play;
+    const label=playing?'Pause':'Play';
+    putButton('.toggle',symbol,label);
+    putButton('.orbit',symbol,label+' '+songs[track]);
+    document.body.classList.toggle('off',!playing);
+    if(np.open){putButton('#switch',symbol,label);wake()}
+    if(deck.open){
+      putButton('#qplay',symbol,label);
+      $('#qlive').textContent=playing?'NOW PLAYING':'PAUSED';
+    }
+    if($('#soundStudio').open)putButton('#sPlay',playing?'Ⅱ':symbol,label);
+    const lead=libActive&&shelf.querySelector('.libLead button[onclick="toggle()"]');
+    if(lead){
+      lead.textContent=playing?'Ⅱ':'▶';lead.ariaLabel=label;
+      lead.closest('.libLead').querySelector('small').textContent=playing?'Playing':'Paused';
+    }
+  }
+  function transport(){
+    if(!started||applying)return;
+    const now=performance.now();
+    if(intent?.uri===uris[track]&&intent.run&&now-intent.at<280)return;
+    playing=!playing;
+    intent={uri:uris[track],run:playing,at:now};
+    if(!bound||lastUri!==uris[track]){
+      sync(true);
+    }else{
+      lastRun=playing;
+      send({action:'toggle',run:playing});
+      searchOnPlayback();
+    }
+    refreshTransport();
+  }
+  function acceptTransport(m){
+    if(!intent)return true;
+    if(intent.uri!==uris[track]||m.error){intent=null;return true}
+    // An older service poll can still be in flight when the button is tapped.
+    if(m.uri===intent.uri&&m.playing===intent.run){intent=null;return true}
+    if(performance.now()-intent.at<1000)return false;
+    intent=null;return true;
+  }
   function seekNative(t){
     ignoreBefore=performance.now()+700;
     send({action:'seek',pos:Math.round(t*1000)});
@@ -65,10 +109,12 @@ window.device = (() => {
   let bound=false, legacy=[];
   function update(m){
     if(!started||performance.now()<ignoreBefore||!m.uri)return;
+    if(!acceptTransport(m))return;
     const i=ids.get(m.uri);
     if(!available(i))return;
     const changed=i!==track;
-    const redraw=changed || playing!==m.playing;
+    const requested=m.playing||!!(m.buffering&&m.ready&&!m.error);
+    const redraw=changed || playing!==requested;
     applying=true;
     try{
       if(changed){
@@ -83,13 +129,15 @@ window.device = (() => {
       }
       time=Math.max(0,m.position/1000);
       if(Number.isSafeInteger(m.duration)&&m.duration>0)lengths[i]=m.duration/1000;
-      playing=m.playing;
+      playing=requested;
       deadline=m.sleepMs ? Date.now()+m.sleepMs : 0;
-      if(redraw){
+      if(changed){
         resetSync();remember();draw();
         if(deck.open)renderDeck();
-        if(m.error)feedback('Unable to play this track');
+      }else if(redraw){
+        lastRun=playing;refreshTransport();searchOnPlayback();
       }
+      if(m.error&&redraw)feedback('Unable to play this track');
       $('#line').style.width=(time/Math.max(1,lengths[i])*100)+'%';
       tick();
     } finally {applying=false;}
@@ -266,7 +314,10 @@ window.device = (() => {
       try {
         if(msg.type==='catalog')catalog(msg);
         if(msg.type==='state')update(msg);
-        if(msg.type==='error')feedback('Track unavailable. Rescan your library.');
+        if(msg.type==='error'){
+          if(intent){playing=lastRun=!intent.run;intent=null;refreshTransport()}
+          feedback('Track unavailable. Rescan your library.');
+        }
         if(msg.type==='back'&&hushChoice.open)hushChoice.close();else if(msg.type==='back'&&!Ways.back())send({action:'exit'});
       } catch(err) {
         console.error(String(err),err.stack);
@@ -278,7 +329,7 @@ window.device = (() => {
   return {
     legacyHidden(){return legacy.map((row,i)=>qb(row.label,'device.restore('+i+')')).join('')},
     restore(i){send({action:'restore',uri:legacy[i].uri});libBox.close()},
-    sync,send,color,loadCover,seek:seekNative,get granted(){return granted;},access(){send({action:granted?'scan':'access'});}};
+    transport,sync,send,color,loadCover,seek:seekNative,get granted(){return granted;},access(){send({action:granted?'scan':'access'});}};
 })();
 
 // Keep the real select as the source of truth, including dynamically built forms.
@@ -391,11 +442,13 @@ function mountRows(host,count,height,render,lead,empty,restore){
  }
  host.append(fragment);
  let frame=0;
- function paint(){
+ function paint(initial=false){
    frame=0;
-   const top=Math.max(0,host.scrollTop-blocks[0].offsetTop);
+   const top=initial?0:Math.max(0,host.scrollTop-blocks[0].offsetTop);
    const first=Math.max(0,Math.floor(top/step)-1);
-   const end=Math.min(blocks.length-1,Math.floor((top+host.clientHeight)/step)+1);
+   // Mount the first screen now. ResizeObserver adds the scroll buffer after layout.
+   const last=initial?Math.floor(window.innerHeight*.75/step):Math.floor((top+host.clientHeight)/step)+1;
+   const end=Math.min(blocks.length-1,last);
    for(const j of live)if(j<first||j>end){
      blocks[j].replaceChildren();live.delete(j);
    }
@@ -406,7 +459,7 @@ function mountRows(host,count,height,render,lead,empty,restore){
      blocks[j].innerHTML=body;live.add(j);
    }
  }
- const schedule=()=>{if(!frame)frame=requestAnimationFrame(paint)};
+ const schedule=()=>{if(!frame)frame=requestAnimationFrame(()=>paint())};
  const resize=new ResizeObserver(schedule);
  resize.observe(host);
  host.addEventListener('scroll',schedule,{passive:true});
@@ -415,7 +468,8 @@ function mountRows(host,count,height,render,lead,empty,restore){
    host.removeEventListener('scroll',schedule);
    resize.disconnect();cancelAnimationFrame(frame);
  };
- host.scrollTop=restore;paint();
+ if(restore)host.scrollTop=restore;
+ paint(!restore);
 }
 
 // Use identical header geometry without replacing the prototype's event handlers.
@@ -428,3 +482,36 @@ for(const [id,body] of [['sheet','sheetBody'],['panel','content'],['qbox','boxBo
 }
 document.querySelector('#studio header').classList.add('sheetBar');
 document.querySelector('#libraryBox .libtop').classList.add('sheetBar');
+
+// Buttons in the fixed bar don't need WebView's synthetic mouse sequence.
+// Leave keyboard, accessibility clicks and drags on the normal event path.
+{
+ const barButton=e=>e.target.closest('main>nav button,#openQueue');
+ for(const bar of document.querySelectorAll('main>nav,main>#pins')){
+ let origin;
+ bar.addEventListener('touchstart',e=>{
+   const button=barButton(e),t=e.touches[0];
+   origin=button&&e.touches.length===1?{button,x:t.clientX,y:t.clientY}:null;
+ },{passive:true});
+ bar.addEventListener('touchcancel',()=>{origin=null},{passive:true});
+ bar.addEventListener('touchend',e=>{
+   const start=origin;origin=null;
+   if(!start||!e.cancelable||e.defaultPrevented||e.touches.length||barButton(e)!==start.button)return;
+   const t=e.changedTouches[0];
+   if(Math.hypot(t.clientX-start.x,t.clientY-start.y)>10)return;
+   e.preventDefault();
+   start.button.click();
+ },{passive:false});
+ // Measure the normal click path too, including accessibility and keyboard input.
+ bar.addEventListener('click',e=>{
+   const button=barButton(e);
+   if(!button)return;
+   const begin=performance.now();
+   const key=button.id==='openQueue'?'queue':'tab'+Array.from(bar.querySelectorAll('button')).indexOf(button);
+   queueMicrotask(()=>requestAnimationFrame(()=>{
+     const frame=Math.round(performance.now()-begin);
+     requestAnimationFrame(()=>device.send({action:'timing',key,frame,total:Math.round(performance.now()-begin)}));
+   }));
+ },true);
+ }
+}

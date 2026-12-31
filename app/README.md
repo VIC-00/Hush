@@ -93,3 +93,15 @@ For tracks without local art, Hush sends artist and title to Apple’s iTunes Se
 In 0.11.1, collaborations with a matching lead artist and title require duration agreement within four seconds when the artist credits differ. Review missing covers shows the latest session’s search notes. Opening a song’s manual artwork search uses the same filename cleanup. You can still edit the suggested terms before searching.
 
 Version 0.11.2 also checks the original filename for music download patterns if display formatting removed the artist or download markers. It leaves the displayed track name unchanged.
+
+## Playback views and navigation in 0.12.1
+
+Run `npm test` and then `node tests/layout-check.cjs` from app with Chrome installed. Set CHROME_BIN to override the executable. The offline layout check uses 719 synthetic tracks, three portrait widths and all three editions. It checks player controls, action sheets, lyrics form sizing and queue search indices.
+
+On Android, `adb logcat -s HushTiming:D` shows a tab index or queue, time from click to the first and second animation frame callbacks in milliseconds. These timings describe WebView work and exclude physical display latency.
+
+## Play and Pause in 0.12.3
+
+For the current Media3 queue, the play button sends a single toggle command and updates the transport icons without rebuilding the list. First play still sends the playlist when no native queue is attached. Hush ignores a repeat Play tap for up to 280 ms while waiting for confirmation. A confirmed start can be paused immediately. Buffering keeps the Pause control available while the native player intends to play. The bottom tabs and Queue report elapsed times to the first and second animation callbacks without including track names.
+
+To verify on device, restore a paused queue, tap Play once and check the media session for a playing state and advancing position. Pause, reopen Library, scroll through a long Queue and check the half-height lyrics controls. No online lookup is needed for these checks.
