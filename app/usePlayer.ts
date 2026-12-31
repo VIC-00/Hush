@@ -43,17 +43,22 @@ export function usePlayer() {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     let running = false;
+    let connecting = true;
     async function poll() {
       if (!active || running) return;
       running = true;
       try {
+        const scanningAtStart = busy.current;
         const next = await playback.playerState();
+        // The first scan must resolve saved URIs before exposing a queue.
+        if (connecting && (scanningAtStart || busy.current)) return;
+        connecting = !next;
         if (active) setState(next);
       } catch {
         if (active) setState(null);
       } finally {
         running = false;
-        if (active) timer = setTimeout(poll, 500);
+        if (active) timer = setTimeout(poll, connecting ? 50 : 500);
       }
     }
     void scan();

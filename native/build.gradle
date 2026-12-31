@@ -1,0 +1,38 @@
+buildscript {
+ repositories { google(); mavenCentral() }
+ dependencies {
+  classpath 'com.android.tools.build:gradle:8.11.0'
+  classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.20'
+ }
+}
+apply plugin:'com.android.application'
+apply plugin:'org.jetbrains.kotlin.android'
+repositories { google(); mavenCentral() }
+android {
+ namespace 'app.hush.nativeplayer'
+ compileSdk 36
+ buildToolsVersion '36.0.0'
+ defaultConfig {
+  applicationId 'app.hush.nativeplayer'
+  minSdk 29
+  targetSdk 36
+  versionCode 1
+  versionName '0.1.0'
+ }
+ buildTypes { release { signingConfig signingConfigs.debug; minifyEnabled false } }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ sourceSets.main.java.srcDir(layout.buildDirectory.dir("generated/playback"))
+}
+def playback=tasks.register('sharedPlayback', Sync) {
+ from('../source/android/hush-library/android/src/main/java/expo/modules/hushlibrary') {
+  include 'PlaybackService.kt','QueueRecovery.kt'
+ }
+ into layout.buildDirectory.dir("generated/playback")
+}
+preBuild.dependsOn playback
+dependencies {
+ implementation "androidx.core:core:1.9.0"
+ implementation 'androidx.media3:media3-exoplayer:1.8.0'
+ implementation 'androidx.media3:media3-session:1.8.0'
+}
+kotlin { jvmToolchain(17) }

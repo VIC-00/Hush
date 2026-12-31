@@ -117,3 +117,135 @@ html body :is(.toggle,.orbit,#switch,#qplay,#sPlay,.libLead button){
  touch-action:manipulation;transition:none
 }
 html body :is(.toggle,.orbit,#switch,#qplay,#sPlay,.libLead button):active{opacity:.72}
+/* Preserve scroll and layout between visits without capturing touches. */
+#collection.prepared[hidden]{
+ display:flex!important;flex-direction:column;position:absolute;inset:0 0 auto;
+ height:var(--shelf-height);padding:10px 15px 0;visibility:hidden;pointer-events:none;
+}
+/* Paint the full camera area. Only interactive content needs the inset. */
+:root{--cutout:0px}
+html body>main:has(#homeScroll),html body dialog:is(#np,#al,#finder,#soundStudio,#droid,#deck,#intro){
+ padding-top:var(--cutout);box-sizing:border-box
+}
+html body dialog#settings{padding-top:calc(18px + var(--cutout))}
+html body #np.idle #face{height:calc(100dvh - var(--cutout))}
+html body #np[data-lyrics] #verse{height:calc(100dvh - var(--top) - var(--cutout))}
+html body #np[data-lyrics=full] #verse{height:100%}
+/* Continue the queue player surface above its first row. */
+html body #deck[open]::before{
+ content:'';position:absolute;inset:0 0 auto;height:var(--cutout);
+ background:color-mix(in srgb,var(--ink) 5%,var(--paper));pointer-events:none
+}
+
+/* Only inner lists and sheets scroll. Keep oversized and animated artwork
+   outside the player's scrollable area, including during track changes. */
+html,html body,html body>main:has(#homeScroll),html body dialog#np[open]{
+ overflow:hidden;overflow:clip;overscroll-behavior:none
+}
+html,html body{margin:0;height:100%;max-height:100dvh}
+html body #np:not([data-lyrics]):not(.idle) #face{
+ height:100%;min-height:0;box-sizing:border-box
+}
+html body #np:not([data-lyrics]):not(.idle) #face>:not(#sleeve){flex-shrink:0}
+html body #np:not([data-lyrics]):not(.idle) #sleeve{flex-shrink:1;min-height:0}
+html body #np #songline>div{min-width:0}
+html body #np #artist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html body #np:not([data-lyrics]):not(.idle) #lyric:not([hidden]){
+ display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden
+}
+
+/* Every full-screen destination owns a fixed frame. Only its content pane
+   may scroll, including when a keyboard reduces the viewport. */
+html body dialog:is(#settings,#deck,#finder,#al,#soundStudio,#intro,#droid,#enlarged)[open]{
+ overflow:hidden;overflow:clip;overscroll-behavior:none;max-height:100dvh
+}
+html body #settings[open]{display:flex;flex-direction:column;padding-bottom:0}
+html body #settings>:is(.tools,#prefTitle){flex:none}
+html body #settings #prefBody{
+ flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;
+ overscroll-behavior:contain;padding-bottom:34px;scrollbar-width:none
+}
+html body :is(#homeScroll,#shelf,#qrows,#lines,#albody,#sxout,#soundBody,#dbody,#intro .wstage){
+ min-height:0;overscroll-behavior:contain
+}
+
+/* Animate the artwork transform without recomputing a full-screen blur each frame. */
+html body #np.cinema #verse::before{
+ animation-name:hushCinema;filter:blur(21px);will-change:transform;pointer-events:none
+}
+@keyframes hushCinema{to{transform:scale(1.18) translateX(5%)}}
+html body #np.cinema #wash{display:none}
+html body #np.cinema #lines .ly{transition:opacity .12s,transform .15s}
+html body #np.cinema #lines .ly.current{transition:none}
+html[data-calm=yes] body #np.cinema #verse::before{animation:none}
+@media(prefers-reduced-motion:reduce){html body #np.cinema #verse::before{animation:none}}
+
+/* Keep settings labels legible beside switches, pickers and range values. */
+html body #settings .tools{gap:clamp(4px,1.8vw,10px);flex-wrap:wrap}
+html body #settings .tools button{min-height:44px;min-width:36px;padding-inline:3px}
+html body #settings #prefTitle{font-size:clamp(26px,8vw,36px);overflow-wrap:anywhere;line-height:1.08}
+html[data-ed=original] body #settings #prefTitle{font-size:clamp(30px,9vw,42px)}
+html body #settings .look :is(label,.pair),html body #work label:has(select,input[type=number]){
+ gap:10px;min-height:58px;padding-block:7px;line-height:1.32;overflow-wrap:anywhere
+}
+html body #settings .look :is(select,input:not([type=checkbox],[type=range],[type=color],[type=file])),
+html body #work label :is(select,input[type=number]){
+ min-width:0;max-width:54%;min-height:44px;flex-shrink:0;text-overflow:ellipsis;
+ color:var(--ink);background-color:var(--paper);border-color:var(--line)
+}
+html body #settings .look input[type=checkbox]{flex:none}
+html body #settings .look :is(input[type=range],input[type=color]){min-width:0;accent-color:var(--accent)}
+html body #settings .look .pair:has(input[type=text],select):has(select){
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding-block:10px
+}
+html body #settings .look .pair:has(select)>span{grid-column:1/-1}
+html body #settings .look .pair:has(select) :is(input[type=text],select){width:100%;max-width:100%}
+html body #settings #prefBody .look .pair button{min-height:44px}
+html body #settings .look .primary{min-height:48px;line-height:1.25}
+html body #settings .look p,html body #settings .look small{line-height:1.45;overflow-wrap:anywhere}
+html body #settings .look .igroup summary{padding-block:14px}
+html body #settings .look input::file-selector-button{font:inherit;min-height:40px;color:var(--paper);background:var(--ink);border:0}
+html body #settings .look input[type=file]{max-width:100%;min-width:0}
+html body #settings .look :is(button,input,select):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+html[data-ed=print] body :is(#settings .look,#work) :is(select,input:not([type=checkbox],[type=range])){border-radius:0;border-color:var(--ink)}
+html[data-ed=hybrid] body #work label :is(select,input[type=number]){border-radius:14px}
+html[data-ed=original] body #work label :is(select,input[type=number]){border-radius:3px}
+@media(max-width:365px){
+ html body #settings .tools button{font-size:13px}
+ html body #settings .look label:has(input[type=file]){flex-direction:column;align-items:stretch}
+}
+html body #settings #lookDemo,html body #settings #prefsNote{top:0}
+html body #work label:has(>select) select,html body #work label input[type=number],
+html body #sheetBody label select,html body #settings .look label>select{
+ width:48%;max-width:48%;min-width:0;flex:none
+}
+html body #hushChoice #saveLookName{width:100%;font:inherit;padding:14px;background:var(--paper);color:var(--ink);border:1px solid var(--ink);margin:22px 0}
+html body #hushChoice #saveLookSubmit{background:var(--ink);color:var(--paper);border:0;width:100%;font:inherit;min-height:50px}
+
+/* Docked pages live inside main, which already clears the camera. */
+html body main>dialog.destination:is(#al,#finder)[open]{padding-top:0}
+html body main #collection:not([hidden]){padding:0 14px!important}
+html body main :is(#collection .libtop,#al .atop,#finder .sxtop){
+ flex:none;height:54px;display:flex;align-items:center;gap:5px;padding:0 14px
+}
+html body main #collection .libtop{padding:0}
+html body main :is(#collection .libtop,#al .atop,#finder .sxtop)>button:first-child{
+ display:grid;place-items:center;flex:0 0 38px;min-width:38px;height:44px;
+ margin:0 0 0 -8px;padding:0;color:var(--ink);font:normal 32px/1 Lato,sans-serif
+}
+html[data-ed] body main :is(#collection .libtop h2,#al .atop strong,#finder .sxtop h2){
+ flex:0 0 auto;margin:0 auto 0 0;padding:0;white-space:nowrap;
+ font:italic bold clamp(23px,7.3vw,30px)/1.15 Georgia,serif!important;
+ letter-spacing:-.045em!important;color:var(--ink);text-transform:none
+}
+html[data-ed=hybrid] body main :is(#collection .libtop h2,#al .atop strong,#finder .sxtop h2){
+ font-family:Lato,sans-serif!important;font-style:normal!important
+}
+html[data-ed=print] body main :is(#collection .libtop h2,#al .atop strong,#finder .sxtop h2){
+ font-family:Arial,sans-serif!important;font-style:normal!important;font-weight:900!important;
+ color:var(--accent);text-transform:uppercase
+}
+@media(max-width:340px){
+ html body main #collection .libtop{gap:2px;padding-left:3px}
+ html body main #collection #careOpen{padding-inline:4px}
+}

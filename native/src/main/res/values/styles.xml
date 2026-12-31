@@ -1,0 +1,8 @@
+<resources><style name="Hush" parent="android:style/Theme.Material.Light.NoActionBar">
+<item name="android:windowBackground">#141414</item>
+<item name="android:windowSplashScreenAnimatedIcon">@drawable/hush_launch_mark</item>
+<item name="android:windowSplashScreenBackground">#141414</item>
+<item name="android:fontFamily">sans</item>
+<item name="android:colorAccent">#713C2C</item>
+<item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+</style></resources>

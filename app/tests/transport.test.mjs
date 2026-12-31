@@ -37,3 +37,30 @@ test('first play with no native queue still initializes the queue',()=>{
   p.bound=false;p.transport();
   assert.deepEqual(commands,[['queue']]);
 });
+
+test('skips use a direct index while queue edits send a complete order',()=>{
+  const commands=[];
+  const ids=Array.from({length:710},(_,i)=>String(i));
+  const p={
+    started:true,applying:false,bound:true,available:()=>true,track:14,uris:ids,
+    playing:true,lastRun:true,lastUri:'13',lastOrder:JSON.stringify(ids),
+    lastSpeed:1,speed:1,lastRepeat:0,nativeRepeat:()=>0,position:()=>0,
+    performance:{now:()=>0},searchOnPlayback(){},lineup:()=>({ids,index:p.track}),
+    send:msg=>commands.push(msg)
+  };
+  runInNewContext(source.slice(source.indexOf('  function resetSync('),source.indexOf('  // Keep ordinary transport')),p);
+  p.sync(true);
+  assert.equal(commands[0].action,'jump');
+  assert.equal(commands[0].index,14);
+  assert.equal(commands[0].uri,'14');
+  assert.equal(commands[0].ids,undefined);
+  p.track=13;
+  p.sync(true);
+  assert.equal(commands[1].index,13);
+  p.sync(false);
+  assert.equal(commands.length,2);
+  ids.pop();
+  p.sync(false);
+  assert.equal(commands[2].action,'queue');
+  assert.equal(commands[2].ids.length,709);
+});

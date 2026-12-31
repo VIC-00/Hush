@@ -13,6 +13,18 @@ import org.json.JSONArray
 
 @UnstableApi
 internal class QueueRecovery(context: Context, val player: ExoPlayer) : Player.Listener {
+  private var jumpIndex = -1
+  private var jumpTime = 0L
+  fun markJump(index: Int) {
+    jumpIndex = index
+    jumpTime = System.currentTimeMillis()
+  }
+  fun markAudio(index: Int, start: Long) {
+    if (index != jumpIndex || start < jumpTime) return
+    jumpIndex = -1
+    val elapsed = start - jumpTime
+    if (elapsed < 5000) android.util.Log.i("HushTiming", "jump to audio advancing $elapsed ms")
+  }
   private val prefs = context.getSharedPreferences("hush.queue.v1", Context.MODE_PRIVATE)
   private val handler = Handler(Looper.getMainLooper())
   private var pending = prefs.contains("items")
@@ -82,17 +94,24 @@ internal class QueueRecovery(context: Context, val player: ExoPlayer) : Player.L
     pending = false
     player.addListener(this)
     player.prepare()
-    save(true)
+    save(available.size != ids.length())
+  }
+
+  private var playlistChanged = false
+  override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+    if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) playlistChanged = true
   }
 
   override fun onEvents(player: Player, events: Player.Events) {
+    val changed = playlistChanged
+    playlistChanged = false
     if (player.mediaItemCount > 0 && pending) {
       pending = false
       save(true)
     } else if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
         Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAY_WHEN_READY_CHANGED,
         Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) {
-      save(events.contains(Player.EVENT_TIMELINE_CHANGED))
+      save(changed)
     }
   }
 

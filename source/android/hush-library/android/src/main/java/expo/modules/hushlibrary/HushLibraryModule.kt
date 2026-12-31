@@ -202,8 +202,9 @@ class HushLibraryModule : Module() {
     }
 
     AsyncFunction("playerState") {
-      val player = controller() ?: return@AsyncFunction null
+      val connected = controller() ?: return@AsyncFunction null
       val recovery = PlaybackService.recovery
+      val player: Player = recovery?.player ?: connected
       val snapshot = library
       if (snapshot.isNotEmpty()) recovery?.restore { snapshot[it]?.mediaItem }
       mapOf(
@@ -216,6 +217,8 @@ class HushLibraryModule : Module() {
         "ready" to (player.playWhenReady && player.playbackState != Player.STATE_ENDED),
         "shuffle" to player.shuffleModeEnabled,
         "repeat" to player.repeatMode,
+        "sampledAt" to System.currentTimeMillis().toDouble(),
+        "playbackRate" to player.playbackParameters.speed.toDouble(),
         "position" to player.currentPosition.coerceAtLeast(0).toDouble(),
         "duration" to player.duration.coerceAtLeast(0).toDouble(),
         "error" to player.playerError?.errorCodeName
@@ -342,7 +345,11 @@ class HushLibraryModule : Module() {
               rows.addAll(index.cached(volume))
               continue
             }
-          index.replace(volume, batch)
+          val app = context
+          indexWriter.schedule({
+            runCatching { LibraryIndex(app).use { it.replace(volume, batch) } }
+              .onFailure { android.util.Log.w("HushIndex", "Unable to update fallback index") }
+          }, 3, java.util.concurrent.TimeUnit.SECONDS)
           rows.addAll(batch)
         }
       }
@@ -379,3 +386,5 @@ class HushLibraryModule : Module() {
     }
   }
 }
+
+private val indexWriter = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()

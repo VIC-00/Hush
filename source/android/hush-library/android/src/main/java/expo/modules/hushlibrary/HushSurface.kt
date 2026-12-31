@@ -26,15 +26,60 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
   companion object { const val ART_PICK = 4173 }
   var picking: (() -> Unit)? = null
   private var pending: ValueCallback<Array<Uri>>? = null
+  private var imageOnly = true
+  private var exportText: String? = null
+  private fun notice(text: String) {
+    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+  }
+  private fun exportSettings(m: JSONObject) {
+    if (exportText != null || pending != null) return
+    val activity = appContext.currentActivity ?: return
+    val name = m.getString("name")
+    if (name !in setOf("Hush-Settings.json", "Hush-Theme.json")) return
+    val text = m.getString("text")
+    if (text.length > 48*1024*1024) return
+    exportText = text
+    picking?.invoke()
+    val save = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+      type = "application/json"
+      addCategory(Intent.CATEGORY_OPENABLE)
+      putExtra(Intent.EXTRA_TITLE, name)
+      putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+    }
+    runCatching { activity.startActivityForResult(save, ART_PICK) }.onFailure {
+      exportText = null
+      notice("Unable to open the document picker")
+    }
+  }
   fun picked(code: Int, data: Intent?) {
     val uri = data?.data
+    val text = exportText
+    exportText = null
+    if (text != null) {
+      if (code == android.app.Activity.RESULT_OK && uri != null && uri.scheme == "content") {
+        val app = context.applicationContext
+        Thread {
+          val ok = runCatching {
+            checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(text) }
+          }.isSuccess
+          app.mainExecutor.execute { if (!disposed) notice(if (ok) "File saved" else "Could not save file") }
+        }.start()
+      }
+      return
+    }
     val valid = code == android.app.Activity.RESULT_OK && uri?.scheme == "content" &&
-      runCatching { context.contentResolver.getType(uri)?.startsWith("image/") == true }.getOrDefault(false)
+      (!imageOnly || runCatching { context.contentResolver.getType(uri)?.startsWith("image/") == true }.getOrDefault(false))
     pending?.onReceiveValue(if (valid && uri != null) arrayOf(uri) else null)
     pending = null
   }
 
-  private val browser = WebView(context)
+  private val warmPage = appContext.currentActivity?.window?.decorView
+    ?.findViewWithTag<View>("hush.soundcheck")?.let { launch ->
+      val page = launch.getTag(R.id.hush_preloaded_page) as? WebView
+      launch.setTag(R.id.hush_preloaded_page, null)
+      page
+    }
+  private val browser = warmPage ?: WebView(context)
   private val origin = "https://hush.invalid"
   private var port: WebMessagePort? = null
   private var catalog = ""
@@ -45,6 +90,7 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
 
   init {
     addView(browser, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    browser.overScrollMode = View.OVER_SCROLL_NEVER
     browser.setBackgroundColor(android.graphics.Color.rgb(20,20,20))
     browser.settings.apply {
       javaScriptEnabled = true
@@ -57,13 +103,18 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
     }
     browser.webChromeClient = object : WebChromeClient() {
       override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-        if (params.acceptTypes.none { it.startsWith("image/") }) return false
+        if (exportText != null) return false
+        val types = params.acceptTypes.flatMap { it.split(",") }.map { it.trim().lowercase() }
+        imageOnly = types.any { it.startsWith("image/") }
+        // File providers often identify fonts and LRC files as binary. The
+        // originating settings/import form validates the user-selected content.
+        if (!imageOnly && types.none { it in setOf(".json","application/json",".ttf",".otf",".woff",".woff2",".txt",".lrc","text/plain") || it.startsWith("font/") }) return false
         val activity = appContext.currentActivity ?: return false
         pending?.onReceiveValue(null)
         pending = callback
         picking?.invoke()
         val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-          type = "image/*"
+          type = if (imageOnly) "image/*" else "*/*"
           addCategory(Intent.CATEGORY_OPENABLE)
           putExtra(Intent.EXTRA_LOCAL_ONLY, true)
         }
@@ -106,7 +157,8 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
         view.postWebMessage(WebMessage("hush", arrayOf(pair[1])),Uri.parse(origin))
       }
     }
-    browser.loadUrl("$origin/index.html")
+    if (warmPage == null) browser.loadUrl("$origin/index.html")
+    else if (browser.tag == "hush.parsed") browser.webViewClient.onPageFinished(browser,"$origin/index.html")
   }
 
   private fun send(data: JSONObject) {
@@ -125,7 +177,7 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
   }
   private fun publish() {
     if (catalog.isEmpty()) return
-    val message = JSONObject(catalog).put("type","catalog")
+    val message = JSONObject().put("type","catalog")
     val engine = PlaybackService.recovery
     if (engine != null) {
       val p = engine.player
@@ -133,19 +185,29 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
       message.put("uri",p.currentMediaItem?.mediaId).put("position",p.currentPosition)
         .put("playing",p.isPlaying).put("repeat",p.repeatMode).put("shuffle",p.shuffleModeEnabled)
     }
-    if (message.optString("access") == "granted") {
+    val granted = android.util.JsonReader(catalog.reader()).use { reader ->
+      reader.beginObject()
+      while (reader.hasNext()) {
+        if (reader.nextName() == "access") return@use reader.nextString() == "granted"
+        reader.skipValue()
+      }
+      false
+    }
+    if (granted) {
       val hidden = context.getSharedPreferences("hush.hidden",Context.MODE_PRIVATE).all
       message.put("legacy", JSONArray(hidden.map { (uri,label) -> JSONObject().put("uri",uri).put("label",label) }))
     }
     message.put("plays",JSONObject(context.getSharedPreferences("hush.plays",Context.MODE_PRIVATE).all))
-    send(message)
+    // Both pieces are serialized JSON objects. Keep the large track list out of the UI-thread parser.
+    if (!disposed) port?.postMessage(WebMessage(catalog.dropLast(1) + "," + message.toString().drop(1)))
   }
 
   private fun command(m: JSONObject) {
     when (val action = m.getString("action")) {
+      "settingsExport" -> { exportSettings(m); return }
       "timing" -> {
         val key = m.optString("key")
-        if (key in listOf("tab0","tab1","tab2","tab3","tab4","queue")) {
+        if (key in listOf("tab0","tab1","tab2","tab3","tab4","queue","track")) {
           val frame = m.optInt("frame")
           val total = m.optInt("total")
           android.util.Log.i("HushTiming", "$key $frame $total")
@@ -166,6 +228,7 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
         onAction(mapOf("action" to action))
         browser.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
           override fun onComplete(requestId: Long) {
+            android.util.Log.i("HushTiming","Home ready at "+android.os.SystemClock.elapsedRealtime().minus(android.os.Process.getStartElapsedRealtime())+" ms")
             rootView.findViewWithTag<View>("hush.soundcheck")?.isActivated = true
           }
         })
@@ -192,6 +255,19 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
       }
       "repeat" -> p.repeatMode = m.getInt("value").coerceIn(0,2)
       "clear" -> p.clearMediaItems()
+      "jump" -> {
+        val index = m.getInt("index")
+        if (p.shuffleModeEnabled || p.mediaItemCount != m.getInt("count") ||
+            index !in 0 until p.mediaItemCount || p.getMediaItemAt(index).mediaId != m.getString("uri")) {
+          send(JSONObject().put("type","resync"))
+          return
+        }
+        engine.markJump(index)
+        p.seekTo(index,m.getLong("pos").coerceAtLeast(0))
+        p.repeatMode = m.getInt("repeat").coerceIn(0,2)
+        if (p.playbackState == Player.STATE_IDLE || p.playerError != null) p.prepare()
+        p.playWhenReady = m.getBoolean("run")
+      }
       "queue" -> {
         val ids = m.getJSONArray("ids")
         val items = (0 until ids.length()).mapNotNull { media?.invoke(ids.getString(it)) }
@@ -211,6 +287,7 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
 
   fun close() {
     disposed = true
+    exportText = null
     pending?.onReceiveValue(null)
     pending = null
     rootView.findViewWithTag<View>("hush.soundcheck")?.isActivated = true

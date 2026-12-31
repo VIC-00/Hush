@@ -1,0 +1,46 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable"><vector android:width="152dp" android:height="152dp" android:viewportWidth="152" android:viewportHeight="152">
+    <group android:name="bar0" android:pivotY="76" android:scaleY="0">
+    <path android:strokeWidth="6" android:strokeLineCap="round" android:strokeColor="#E4FE72" android:pathData="M32,71v10"/></group><group android:name="bar1" android:pivotY="76" android:scaleY="0">
+    <path android:strokeWidth="6" android:strokeLineCap="round" android:strokeColor="#E4FE72" android:pathData="M43,58v36"/></group><group android:name="bar2" android:pivotY="76" android:scaleY="0">
+    <path android:strokeWidth="6" android:strokeLineCap="round" android:strokeColor="#E4FE72" android:pathData="M54,66v20"/></group><group android:name="bar3" android:pivotY="76" android:scaleY="0">
+    <path android:strokeWidth="6" android:strokeLineCap="round" android:strokeColor="#E4FE72" android:pathData="M65,52v48"/></group><group android:name="bar4" android:pivotY="76" android:scaleY="0">
+    <path android:strokeWidth="6" android:strokeLineCap="round" android:strokeColor="#E4FE72" android:pathData="M76,41v70"/></group><group android:name="bar5" android:pivotY="76" android:scaleY="0">
+    <path android:strokeWidth="6" android:strokeLineCap="round" android:strokeColor="#E4FE72" android:pathData="M87,55.5v41"/></group><group android:name="bar6" android:pivotY="76" android:scaleY="0">
+    <path android:strokeWidth="6" android:strokeLineCap="round" android:strokeColor="#E4FE72" android:pathData="M98,64v24"/></group><group android:name="bar7" android:pivotY="76" android:scaleY="0">
+    <path android:strokeWidth="6" android:strokeLineCap="round" android:strokeColor="#E4FE72" android:pathData="M109,53v46"/></group><group android:name="bar8" android:pivotY="76" android:scaleY="0">
+    <path android:strokeWidth="6" android:strokeLineCap="round" android:strokeColor="#E4FE72" android:pathData="M120,68v16"/></group>
+    <path android:name="mark" android:fillColor="#E4FE72" android:fillAlpha="0" android:pathData="M42,19H64V50L86,33H107V88H85V55L64,72V88H42Z"/>
+    </vector></aapt:attr>
+    <target android:name="bar0"><aapt:attr name="android:animation">
+    <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:valueType="floatType"
+      android:startOffset="0" android:duration="250" android:repeatCount="1" android:repeatMode="reverse"/>
+    </aapt:attr></target><target android:name="bar1"><aapt:attr name="android:animation">
+    <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:valueType="floatType"
+      android:startOffset="24" android:duration="250" android:repeatCount="1" android:repeatMode="reverse"/>
+    </aapt:attr></target><target android:name="bar2"><aapt:attr name="android:animation">
+    <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:valueType="floatType"
+      android:startOffset="48" android:duration="250" android:repeatCount="1" android:repeatMode="reverse"/>
+    </aapt:attr></target><target android:name="bar3"><aapt:attr name="android:animation">
+    <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:valueType="floatType"
+      android:startOffset="72" android:duration="250" android:repeatCount="1" android:repeatMode="reverse"/>
+    </aapt:attr></target><target android:name="bar4"><aapt:attr name="android:animation">
+    <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:valueType="floatType"
+      android:startOffset="96" android:duration="250" android:repeatCount="1" android:repeatMode="reverse"/>
+    </aapt:attr></target><target android:name="bar5"><aapt:attr name="android:animation">
+    <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:valueType="floatType"
+      android:startOffset="120" android:duration="250" android:repeatCount="1" android:repeatMode="reverse"/>
+    </aapt:attr></target><target android:name="bar6"><aapt:attr name="android:animation">
+    <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:valueType="floatType"
+      android:startOffset="144" android:duration="250" android:repeatCount="1" android:repeatMode="reverse"/>
+    </aapt:attr></target><target android:name="bar7"><aapt:attr name="android:animation">
+    <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:valueType="floatType"
+      android:startOffset="168" android:duration="250" android:repeatCount="1" android:repeatMode="reverse"/>
+    </aapt:attr></target><target android:name="bar8"><aapt:attr name="android:animation">
+    <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:valueType="floatType"
+      android:startOffset="192" android:duration="250" android:repeatCount="1" android:repeatMode="reverse"/>
+    </aapt:attr></target>
+    <target android:name="mark"><aapt:attr name="android:animation">
+      <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:startOffset="580" android:duration="220"/>
+    </aapt:attr></target>
+  </animated-vector>

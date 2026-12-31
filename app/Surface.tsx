@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {BackHandler, Linking, type NativeSyntheticEvent, type ViewProps} from 'react-native';
-import {SafeAreaView} from 'react-native-safe-area-context';
+import {SafeAreaView,useSafeAreaInsets} from 'react-native-safe-area-context';
 import {StatusBar} from 'expo-status-bar';
 import {requireNativeViewManager} from 'expo-modules-core';
 import {playback} from '../source/android/hush-library';
@@ -15,16 +15,17 @@ const NativeSurface = requireNativeViewManager<ViewProps & {
 }>('HushLibrary');
 
 export function Surface({fallback}:{fallback:()=>void}) {
+  const {top} = useSafeAreaInsets();
   const {tracks,access,scan,state} = usePlayer();
   const [back, signal] = useState(0);
   const [ready, loaded] = useState(false);
   const [theme,setTheme] = useState({paper:'#f5f1e9',dark:false});
   const canRender = access !== 'checking' && (ready || access !== 'granted' || !!state);
   const catalog = useMemo(()=>canRender ? JSON.stringify({
-    access, appearance:readAppearance(playback.appearance()),
+    access,top, appearance:readAppearance(playback.appearance()),
     lists:JSON.parse(playback.playlists()),
     tracks:tracks.map(t=>({...t,title:displayTitle(t),artist:displayArtist(t)})),
-  }) : '', [tracks,access,canRender]);
+  }) : '', [tracks,access,canRender,top]);
   const onAction = useCallback(({nativeEvent:e}:NativeSyntheticEvent<Action>)=>{
     switch(e.action){
       case 'exit': BackHandler.exitApp(); break;
@@ -48,7 +49,7 @@ export function Surface({fallback}:{fallback:()=>void}) {
     });
     return ()=>sub.remove();
   },[ready]);
-  return <SafeAreaView edges={['top','left','right']} style={{flex:1,backgroundColor:ready ? theme.paper : '#141414'}}>
+  return <SafeAreaView edges={['left','right']} style={{flex:1,backgroundColor:ready ? theme.paper : '#141414'}}>
     <StatusBar hidden style={theme.dark?'light':'dark'}/>
     <NativeSurface style={{flex:1}} catalog={catalog} snapshot={JSON.stringify(state??{})}
       backSignal={back} onAction={onAction}/>

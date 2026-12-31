@@ -131,5 +131,80 @@ function flushSessions(){
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&loaded)flushSessions()})
 `);
+for(const name of ['saveLP','save','persist']){
+ const start='function '+name+'(){';
+ replace(start,start+'refreshLib.key=null;');
+}
+replace('function refreshLib(keep=false){\n if(!libActive)return',`function refreshLib(keep=false,warming=false){
+ if(!libActive&&!warming)return
+ refreshLib.key=null
+ const panel=$('#collection')
+ if(warming)panel.style.setProperty('--shelf-height',$('#homeScroll').offsetHeight+'px')
+ panel.classList.add('prepared')`);
+replace(' coverFocus()\n}\nfunction openGroup',' coverFocus()\n refreshLib.key=shelfKey()\n}\nfunction openGroup');
+replace("markNav(0);scrolled[", "const panel=$('#collection');panel.style.setProperty('--shelf-height',panel.offsetHeight+'px');markNav(0);scrolled[");
+replace('if(i===0){leaveLib();markNav(0)}','if(i===0){leaveLib()}');
+replace(' enterLib(true)\n if(tabs.has(i))',` const cached=i===1&&reuseShelf(tabs.get(i))
+ enterLib(true)
+ if(cached){anchor=tabs.get(i)?.parent||null}
+ else if(tabs.has(i))`);
+replace('else setLibCategory(i===2?6:0)\n markNav(i)','else setLibCategory(i===2?6:0)');
+// Keep normal Up next rows between opens. Search, selection and edits invalidate them.
+replace(" const keys=ids.map((_,k)=>k).filter(k=>!term||",` const reusable=!term&&!historyView&&!multi&&!picked.size&&ids.length>0
+ const previous=host._queue
+ if(reusable&&previous&&previous.lock===current().lock&&previous.ids.length===ids.length&&previous.ids.every((id,j)=>id===ids[j])){
+   foot();return
+ }
+ host._queue=reusable?{ids:ids.slice(),lock:current().lock}:null
+ const keys=ids.map((_,k)=>k).filter(k=>!term||`);
+replace("function saveLP(){refreshLib.key=null;", "function saveLP(){refreshLib.key=null;$('#qrows')._queue=null;");
+replace("deck.showModal();deckLevel(", "deckLevel(");
+replace("prefs.queueLevel:1)}\n renderDeck()", "prefs.queueLevel:1);deck.showModal()}\n renderDeck()");
+replace("s==='#songline'?540:420","s==='#songline'?130:110");
+// choose() has already synced playback. Paint the visible player before Home work.
+replace("function remember(){\n if(!loaded)return\n snapshot();rotation();device.sync(false)",`function remember(synced=false){
+ if(!loaded)return
+ snapshot();if(synced!==true){rotation();device.sync(false)}`);
+replace("connectAudio();syncSound();remember();draw()",`connectAudio();syncSound();remember(true)
+ if(np.open||deck.open){
+   const selected=track
+   $('.toggle').innerHTML=icon('M7 6q1-2 3 0v12q-2 2-3 0zM15 6q1-2 3 0v12q-2 2-3 0z',true)
+   if(np.open)syncNP()
+   device.loadCover(selected)
+   requestAnimationFrame(()=>requestAnimationFrame(()=>{
+     if(track===selected)draw()
+   }))
+ }else draw()`);
+// Placeholder SVGs only differ by hue. Reuse their encoded strings during a scan.
+replace(" const svg='<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"300\"", " const hues=defaultCover.hues??=[];if(hues[h])return hues[h]\n const svg='<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"300\"");
+replace("return 'data:image/svg+xml;base64,'+btoa(svg)", "return hues[h]='data:image/svg+xml;base64,'+btoa(svg)");
+// Preserve the settings list position on subpage and preview returns.
+html=html.replaceAll("$('#settings').scrollTop","$('#prefBody').scrollTop")
+         .replaceAll("dlg.scrollTop","el.scrollTop");
+// Look.appearance() is private to the theme engine. Route both lyric entries explicitly.
+replace('function appearance(){\n page(\'Lyrics settings\'', 'function lyricAppearance(){\n page(\'Lyrics settings\'');
+replace('onclick="appearance()">Lyrics settings','onclick="lyricAppearance()">Lyrics settings');
+replace('()=>{loadRows();appearance()},libSettings','()=>{loadRows();lyricAppearance()},libSettings');
+replace('let t=time-(doc().offset||0)/1000','let t=device.lyricPosition()-(doc().offset||0)/1000');
+replace(" $('#lyric').textContent=records[j]?.text", " device.scheduleLyrics(t,j)\n const preview=records[j]?.text");
+replace(" if(verse.hidden&&!idle)return"," if($('#lyric').textContent!==preview)$('#lyric').textContent=preview\n if(verse.hidden&&!idle)return");
+replace("connectAudio();syncSound();remember(true)","device.anchorLyrics(time,playing);connectAudio();syncSound();remember(true)");
+// On a one-line advance only the neighbourhood around the highlight changes blur.
+between(" Array.from(box.children).forEach((n,i)=>{\n n.classList.toggle(cls,i===j)", " if(!active){scrollRun++",` const prev=box._focus;
+ const local=prev?.node===box.firstElementChild&&prev.blur===config.blur&&prev.j>=0&&j>=0&&Math.abs(prev.j-j)<=1;
+ const from=local?Math.max(0,j-4):0,to=local?Math.min(box.children.length,j+5):box.children.length;
+ for(let i=from;i<to;i++){
+   const n=box.children[i];
+   if(i!==j&&n.classList.contains(cls))n.querySelectorAll('.fill').forEach(w=>w.classList.remove('fill'))
+   n.classList.toggle(cls,i===j)
+   n.style.setProperty('--soft',j<0?'0px':Math.min(1,Math.max(0,Math.abs(i-j)-1)*.55)*config.blur+'px')
+ }
+ box._focus={j,blur:config.blur,node:box.firstElementChild};
+`);
+replace("function add(k){\n const label=prompt('Save as')?.trim().slice(0,45);if(!label)return","async function add(k){\n const label=await askLookName();if(!label)return");
+between("  if(theme&&typeof navigator!=='undefined'&&navigator.canShare){"," }catch(e){if(e.name!=='AbortError')toast('Export failed.",`  const text=await blob.text()
+  if(text.length>48*1024*1024)return toast('Backup too large. Remove large images or fonts and retry.')
+  device.send({action:'settingsExport',name,text})
+`);
 fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,'hush.html'),html);

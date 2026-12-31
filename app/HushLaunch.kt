@@ -2,13 +2,17 @@ package app.hush.player
 
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.webkit.*
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.drawable.AnimatedVectorDrawable
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.view.Gravity
 import android.graphics.Typeface
 import android.os.Build
-import android.os.SystemClock
+
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -30,7 +34,7 @@ internal fun Activity.immersiveHush() {
 }
 
 // Cover the entire window, including the time before React and WebView initialise.
-internal class HushLaunch(activity: Activity) : View(activity) {
+internal class HushLaunch(activity: Activity) : FrameLayout(activity) {
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.rgb(228,254,114)
     textAlign = Paint.Align.CENTER
@@ -38,14 +42,8 @@ internal class HushLaunch(activity: Activity) : View(activity) {
     typeface = Typeface.create("serif", Typeface.BOLD_ITALIC)
     letterSpacing = -.07f
   }
-  private val mark = Path().apply {
-    moveTo(16f,15f); lineTo(38f,15f); lineTo(38f,46f); lineTo(60f,29f)
-    lineTo(81f,29f); lineTo(81f,84f); lineTo(59f,84f); lineTo(59f,51f)
-    lineTo(38f,68f); lineTo(38f,84f); lineTo(16f,84f); close()
-  }
-  private val bars = intArrayOf(16,42,26,54,76,47,30,52,22)
   private val motion = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
-  private var start = 0L
+
   private var closing = false
   private val timeout = Runnable { finishLaunch() }
 
@@ -55,35 +53,57 @@ internal class HushLaunch(activity: Activity) : View(activity) {
     setBackgroundColor(Color.rgb(20,20,20))
     setOnClickListener { /* Consume touches until the first real page is drawn. */ }
     (activity.window.decorView as ViewGroup).addView(this, ViewGroup.LayoutParams(-1,-1))
-    postDelayed(timeout, 18000)
-  }
-
-  override fun onDraw(canvas: Canvas) {
-    val now = SystemClock.uptimeMillis()
-    if (start == 0L) start = now
-    val t = if (motion) (now - start).toFloat() else 1800f
-    canvas.translate(width/2f,height/2f)
-    val scale = resources.displayMetrics.density
-    canvas.scale(scale,scale)
-    if (t < 1020) {
-      paint.alpha = 255
-      bars.forEachIndexed { i, h ->
-        val phase = ((t - i*35)/740f).coerceIn(0f,1f)
-        val y = (Math.sin(Math.PI*phase)*h/2).toFloat()
-        val x = (i-4)*11f
-        canvas.drawRoundRect(x-3,-y,x+3,y,3f,3f,paint)
+    val intro = ImageView(activity).apply { setImageResource(R.drawable.hush_intro) }
+    addView(intro, LayoutParams(-2,-2,Gravity.CENTER))
+    val word = object : View(activity) {
+      override fun onDraw(canvas: Canvas) {
+        val density = resources.displayMetrics.density
+        canvas.translate(width/2f,height/2f)
+        canvas.scale(density,density)
+        canvas.drawText("hush.",0f,62f,paint)
       }
     }
-    val logo = ((t-840)/450).coerceIn(0f,1f)
-    paint.alpha = (logo*255).toInt()
-    canvas.save()
-    canvas.translate(-50f,-72f+16*(1-logo))
-    canvas.drawPath(mark,paint)
-    canvas.restore()
-    val word = ((t-1000)/420).coerceIn(0f,1f)
-    paint.alpha = (word*255).toInt()
-    canvas.drawText("hush.",0f,62f+16*(1-word),paint)
-    if (t < 1450) postInvalidateOnAnimation()
+    addView(word, LayoutParams(-1,-1))
+    val vector = intro.drawable as AnimatedVectorDrawable
+    vector.start()
+    if (motion) {
+      word.alpha = 0f
+      word.translationY = 12f * resources.displayMetrics.density
+      word.animate().alpha(1f).translationY(0f).setStartDelay(670).setDuration(230).start()
+    } else vector.stop()
+    postDelayed(timeout, 18000)
+    // Parse the bundled page in parallel with React startup and media recovery.
+    postOnAnimation { post {
+      if (!isAttachedToWindow || closing || isActivated) return@post
+      val page = "https://hush.invalid/index.html"
+      val web = WebView(activity)
+      setTag(resources.getIdentifier("hush_preloaded_page","id",context.packageName), web)
+      web.settings.apply {
+        blockNetworkLoads = true
+        allowFileAccess = false
+        allowContentAccess = false
+        domStorageEnabled = true
+        javaScriptEnabled = true
+        textZoom = 100
+      }
+      web.webViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+          if (request.url.toString() == page)
+            return WebResourceResponse("text/html","UTF-8",activity.assets.open("hush.html"))
+          return WebResourceResponse("text/plain","UTF-8",404,"Unavailable",emptyMap(),null)
+        }
+        override fun onPageFinished(view: WebView, url: String) {
+          if (url == page) view.tag = "hush.parsed"
+        }
+      }
+      web.loadUrl(page)
+    } }
+  }
+
+  override fun onDetachedFromWindow() {
+    (getTag(resources.getIdentifier("hush_preloaded_page","id",context.packageName)) as? WebView)?.destroy()
+    super.onDetachedFromWindow()
   }
 
   override fun setActivated(active: Boolean) {
@@ -95,11 +115,8 @@ internal class HushLaunch(activity: Activity) : View(activity) {
     if (closing || !isAttachedToWindow) return
     closing = true
     removeCallbacks(timeout)
-    val wait = if (motion) (start+1750-SystemClock.uptimeMillis()).coerceAtLeast(0) else 0
-    postDelayed({
-      animate().alpha(0f).setDuration(if (motion) 140 else 0).withEndAction {
-        (parent as? ViewGroup)?.removeView(this)
-      }.start()
-    },wait)
+    animate().alpha(0f).setDuration(if (motion) 70 else 0).withEndAction {
+      (parent as? ViewGroup)?.removeView(this)
+    }.start()
   }
 }
