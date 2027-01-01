@@ -38,7 +38,7 @@ test('first play with no native queue still initializes the queue',()=>{
   assert.deepEqual(commands,[['queue']]);
 });
 
-test('skips use a direct index while queue edits send a complete order',()=>{
+test('skips use a direct index and upcoming edits leave the current track alone',()=>{
   const commands=[];
   const ids=Array.from({length:710},(_,i)=>String(i));
   const p={
@@ -61,6 +61,16 @@ test('skips use a direct index while queue edits send a complete order',()=>{
   assert.equal(commands.length,2);
   ids.pop();
   p.sync(false);
-  assert.equal(commands[2].action,'queue');
-  assert.equal(commands[2].ids.length,709);
+  assert.equal(commands[2].action,'upcoming');
+  assert.equal(commands[2].ids.length,695);
+  assert.equal(commands[2].pos,undefined);
+  assert.equal(commands[2].run,undefined);
+  assert.equal(commands[2].index,13);
+  assert.equal(commands[2].uri,'13');
+  ids.splice(14);p.sync(false);
+  assert.deepEqual(Array.from(commands[3].ids),[]);
+  assert.equal(commands[3].action,'upcoming');
+  ids.push('77');p.sync(true);
+  assert.equal(commands[4].action,'queue');
+  assert.equal(commands[4].restart,true);
 });

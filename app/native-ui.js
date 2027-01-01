@@ -31,9 +31,12 @@ window.device = (() => {
     lyricTrack=track;
     if(!doc().raw && !(studio.open && $("#titleLookup")))queueMicrotask(()=>lookup(true));
   }
-  function resetSync(order){
+  let lastIndex=-1;
+  function resetSync(order,index){
     searchOnPlayback();
-    lastOrder=order??JSON.stringify(lineup().ids);
+    const q=order===undefined?lineup():null;
+    lastIndex=index??q.index;
+    lastOrder=order??JSON.stringify(q.ids);
     lastUri=uris[track]; lastRun=playing; lastRepeat=nativeRepeat();
   }
   function sync(explicit){
@@ -45,6 +48,17 @@ window.device = (() => {
     const q=lineup(), key=JSON.stringify(q.ids);
     if (key!==lastOrder || lastUri!==uris[track] || (!lastRun && playing && !bound)) {
       if(q.ids.some(id=>!id))return;
+      // A reorder does not change playback intent. Never send a stale time
+      // or a seek for the song that is already in the decoder.
+      if(bound&&!explicit&&lastIndex===q.index&&lastUri===uris[track]&&lastRun===playing&&lastRepeat===nativeRepeat()&&lastOrder){
+        const previous=JSON.parse(lastOrder);
+        if(q.ids.slice(0,q.index+1).every((id,i)=>id===previous[i])){
+          send({action:'upcoming',index:q.index,uri:lastUri,ids:q.ids.slice(q.index+1)});
+          if(lastSpeed!==speed){lastSpeed=speed;send({action:'speed',rate:speed});}
+          resetSync(key,q.index);
+          return;
+        }
+      }
       ignoreBefore=performance.now()+700;
       const args={pos:position(),repeat:nativeRepeat(),run:playing,restart:explicit};
       if(bound&&key===lastOrder&&lastUri!==uris[track]){
@@ -59,7 +73,7 @@ window.device = (() => {
       if(lastRepeat!==nativeRepeat())send({action:'repeat',value:nativeRepeat()});
     }
     if(lastSpeed!==speed){lastSpeed=speed;send({action:'speed',rate:speed});}
-    resetSync(key);
+    resetSync(key,q.index);
   }
   // Keep ordinary transport taps independent of queue size. Only a first play
   // without a native playlist needs to send the full list.
@@ -152,7 +166,8 @@ window.device = (() => {
     try{
       if(changed){
         Almanac.finish();
-        const chain=[...historyStack,track,...upcoming], k=chain.indexOf(i);
+        const chain=[...historyStack,track,...upcoming];
+        const k=!m.shuffle&&chain[m.queueIndex]===i?m.queueIndex:chain.indexOf(i);
         if(k>=0){historyStack=chain.slice(0,k);upcoming=chain.slice(k+1);}
         track=i;
         if(!seen.includes(i))seen.push(i);
@@ -179,6 +194,10 @@ window.device = (() => {
 
   // Load visible artwork only. The full library pass is an explicit Library Tools action.
   const attempted=new Set(), loading=new Map(), coverIds=new Map();
+  function refreshCover(i,old){
+    coverIds.delete(old);coverIds.set(covers[i],i);
+    for(const node of document.images)if(node.getAttribute('src')===old)node.src=covers[i];
+  }
   async function resolveCover(i){
     const info=meta(i);
     const manual=info.source==='Custom'||info.source==='Album';
@@ -192,13 +211,13 @@ window.device = (() => {
       }
       blob=await response.blob();
     }
-    if(!available(i)||meta(i)!==info||(!manual && info.source==='Custom'))return false;
+    if(!available(i)||meta(i)!==info||info.source==='Removed'||(!manual && info.source==='Custom'))return false;
     const old=covers[i];
     const url=URL.createObjectURL(blob);
     const image=new Image();
     image.src=url;
     try{await image.decode();}catch{URL.revokeObjectURL(url);return false;}
-    if(covers[i]!==old){URL.revokeObjectURL(url);return false;}
+    if(covers[i]!==old||info.source==='Removed'){URL.revokeObjectURL(url);return false;}
     coverIds.delete(old);coverIds.set(url,i);covers[i]=url;info.art=true;cache.delete(i);
     if(!manual)info.source='Device';
     for(const node of document.images)if(node.getAttribute('src')===old)node.src=url;
@@ -207,7 +226,7 @@ window.device = (() => {
     return true;
   }
   function loadCover(i,retry=false){
-    if(!available(i)||!uris[i])return Promise.resolve(false);
+    if(!available(i)||!uris[i]||meta(i).source==='Removed')return Promise.resolve(false);
     if(loading.has(i))return loading.get(i);
     if(!retry&&attempted.has(i))return Promise.resolve(!!meta(i).art);
     attempted.add(i);
@@ -250,6 +269,9 @@ window.device = (() => {
     if(first){
       Ways.install();
       loadLP();
+      // Playlists is a separate tab. Its saved category must not stop the
+      // first Library visit from reusing the off-screen All songs shelf.
+      if(cat===6){cat=0;pickSort();}
       lp.demo=false;
       const saved=JSON.parse(localStorage.getItem('hush.final.hush.deck.v1')||'{}');
       if(saved.queues?.length){
@@ -261,6 +283,7 @@ window.device = (() => {
     }
     fileData={};
     const importing=first && !localStorage.getItem('hush.native.imported');
+    const initialLength=uris.length;
     for(const t of m.tracks){
       let i=ids.get(t.uri);
       if(i===undefined){i=uris.length;ids.set(t.uri,i);uris.push(t.uri);}
@@ -280,7 +303,7 @@ window.device = (() => {
       }
       if(importing && m.plays[t.uri] && !usage[i])usage[i]={count:m.plays[t.uri],last:0};
     }
-    localStorage.setItem(storageKey,JSON.stringify(uris));
+    if(uris.length!==initialLength)localStorage.setItem(storageKey,JSON.stringify(uris));
     const pool=library();
     const order=m.queue?.map(id=>ids.get(id)).filter(available)||[];
     const selected=ids.get(m.uri);
@@ -288,14 +311,19 @@ window.device = (() => {
     bound=native;
     const list=native?order:pool;
     const newSession=!queues.length;
-    if(newSession)queues=[newQ('All songs',list)];
+    if(newSession)queues=[{...newQ('All songs',list),fromLibrary:true}];
+    // Older releases created an unmarked startup session. Preserve every
+    // existing session and only adopt the default when no Library slot exists.
+    if(!queues.some(x=>x.fromLibrary)&&queues[0]?.name==='All songs'&&queues[0].fromLibrary===undefined)
+      queues[0].fromLibrary=true;
     const q=current();
-    if(newSession||!native||q.fromLibrary||queues.length===1){
+    if(newSession||!q.ids?.length){
       q.ids=native&&list.length===pool.length ? pool.slice() : list.slice();
     }
+    q.ids=[...new Set(q.ids.filter(available))];
     if(!q.ids.length)q.ids=pool.slice();
     track=native?selected:list[0]??0;
-    const index=Math.max(0,list.indexOf(track));
+    const index=native&&!m.shuffle&&list[m.queueIndex]===track?m.queueIndex:Math.max(0,list.indexOf(track));
     historyStack=list.slice(0,index);upcoming=list.slice(index+1);
     seen=(q.seen||[]).filter(available);
     if(newSession||!q.seen?.length||!native)seen=pool.filter(i=>usage[i]?.count);
@@ -331,6 +359,7 @@ window.device = (() => {
     }
     loaded=true;started=true;
     connectAudio();resetSync();remember();draw();observe();
+    if(first)tab(0);
     if(first) {
       if(speed!==1){lastSpeed=speed;send({action:'speed',rate:speed});}
       if(!granted)Welcome.init();
@@ -351,8 +380,8 @@ window.device = (() => {
         if(!granted)return;
         const idle=window.requestIdleCallback||window.setTimeout;
         idle(()=>{
-          if(!deck.open&&!historyView&&!multi&&!$('#qterm').value&&upcoming.length)showRows();
-          idle(prepareShelf);
+          prepareShelf();
+          idle(()=>{if(!deck.open&&!historyView&&!multi&&!$('#qterm').value&&upcoming.length)showRows();});
         });
       });
     };
@@ -383,7 +412,7 @@ window.device = (() => {
   return {
     legacyHidden(){return legacy.map((row,i)=>qb(row.label,'device.restore('+i+')')).join('')},
     restore(i){send({action:'restore',uri:legacy[i].uri});libBox.close()},
-    lyricPosition,anchorLyrics,scheduleLyrics,transport,sync,send,color,loadCover,seek:seekNative,get granted(){return granted;},access(){send({action:granted?'scan':'access'});}};
+    lyricPosition,anchorLyrics,scheduleLyrics,transport,sync,send,color,loadCover,refreshCover,seek:seekNative,get granted(){return granted;},access(){send({action:granted?'scan':'access'});}};
 })();
 
 // Keep the real select as the source of truth, including dynamically built forms.
@@ -607,4 +636,82 @@ function askLookName(){
    hushChoice.addEventListener('close',()=>resolve(value),{once:true});
    hushChoice.showModal();field.focus();
  });
+}
+
+function cycleShuffle(){
+ if(current().lock)return feedback('Unlock the queue to change shuffle');
+ selectMode((strategy+1)%options.length);
+ if($('#panel').open)openPanel(0);
+ feedback('Shuffle · '+options[strategy]);
+}
+{
+ const buttonOf=e=>e.target.closest('button[onclick="act(1)"],#qmix');
+ let hold,skip;
+ function cancel(){if(hold)clearTimeout(hold.timer);hold=null}
+ document.addEventListener('pointerdown',e=>{
+   cancel();skip=null;
+   const button=buttonOf(e);
+   if(!button||!e.isPrimary||e.button!==0)return;
+   hold={x:e.clientX,y:e.clientY,id:e.pointerId,timer:setTimeout(()=>{
+     if(button.isConnected){skip=button;shuffleMenu()}
+     cancel();
+   },500)};
+ },true);
+ document.addEventListener('pointermove',e=>{
+   if(hold&&Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>10)cancel();
+ },true);
+ for(const event of ['pointerup','pointercancel'])document.addEventListener(event,e=>{
+   if(hold?.id===e.pointerId)cancel();
+ },true);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel()});
+ document.addEventListener('contextmenu',e=>{if(buttonOf(e))e.preventDefault()},true);
+ document.addEventListener('click',e=>{
+   if(skip&&buttonOf(e)===skip){skip=null;e.preventDefault();e.stopImmediatePropagation()}
+ },true);
+ document.addEventListener('keydown',e=>{
+   if(buttonOf(e)&&e.key==='F10'&&e.shiftKey){e.preventDefault();shuffleMenu()}
+ });
+}
+function currentArtwork(){
+ if(!available(track))return feedback('Choose a song first');
+ sheet.close();libTarget=[track];coverForm();
+}
+function confirmRemoveArt(){
+ const label=libTarget.length===1?esc(songs[libTarget[0]]):libTarget.length+' songs';
+ libModal('Remove artwork','<p>Remove artwork for '+label+' in Hush? Saved cover copies will be deleted. Pictures inside music files will be hidden. Your files stay unchanged.</p>'+qb('Remove artwork','removeSelectedArt()')+qb('Cancel','libBox.close()'));
+}
+function redrawArtwork(){
+ cache.clear();displayed=-1;rotationKey='';saveLP();
+ if(homeTab!==2)tab(homeTab);
+ if(selectLib)endSelect();
+ draw();if(deck.open)renderDeck();
+}
+async function removeSelectedArt(){
+ const targets=libTarget.slice();
+ try{
+   const store=await db();
+   await new Promise((resolve,reject)=>{
+     const tx=store.transaction('songs','readwrite');
+     tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+     for(const i of targets)tx.objectStore('songs').delete('cover:'+i);
+   });
+ }catch{return libMsg('Could not remove the saved artwork. Please retry.')}
+ for(const i of targets){
+   const old=covers[i];
+   Object.assign(meta(i),{source:'Removed',art:false});
+   covers[i]=defaultCover(i)+'#'+i;
+   device.refreshCover(i,old);
+   if(old?.startsWith('blob:'))URL.revokeObjectURL(old);
+ }
+ libBox.close();redrawArtwork();feedback('Artwork removed');
+}
+async function restoreDeviceArt(){
+ const targets=libTarget.filter(i=>meta(i).source==='Removed');
+ libBox.close();
+ let restored=0;
+ for(const i of targets){
+   meta(i).source='Device';
+   if(await device.loadCover(i,true))restored++;
+ }
+ redrawArtwork();feedback(restored+' device covers restored');
 }

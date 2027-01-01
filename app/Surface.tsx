@@ -24,7 +24,11 @@ export function Surface({fallback}:{fallback:()=>void}) {
   const catalog = useMemo(()=>canRender ? JSON.stringify({
     access,top, appearance:readAppearance(playback.appearance()),
     lists:JSON.parse(playback.playlists()),
-    tracks:tracks.map(t=>({...t,title:displayTitle(t),artist:displayArtist(t)})),
+    tracks:tracks.map(t=>({
+      uri:t.uri,filename:t.filename,title:displayTitle(t),artist:displayArtist(t),
+      folder:t.folder,album:t.album,year:t.year,added:t.added,size:t.size,
+      modified:t.modified,durationMs:t.durationMs
+    })),
   }) : '', [tracks,access,canRender,top]);
   const onAction = useCallback(({nativeEvent:e}:NativeSyntheticEvent<Action>)=>{
     switch(e.action){

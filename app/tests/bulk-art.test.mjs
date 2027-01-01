@@ -83,3 +83,10 @@ test('use structured music filename when the display formatter removed the clues
  state[3].name='AUD-20260220-WA0001.mp3';
  assert.equal(env.trackCoverTerms(3),null);
 });
+test('bulk search leaves intentionally removed covers alone',async()=>{
+ const {env,events,state}=setup();
+ state[2]={art:false,source:'Removed'};
+ await env.downloadArtwork();
+ assert.deepEqual(events,[]);
+ assert.equal(state[2].source,'Removed');
+});

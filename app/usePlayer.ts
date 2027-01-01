@@ -1,6 +1,7 @@
+import { readLibrary } from './startup';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { playback, scanPhone, type Playback, type Song } from '../source/android/hush-library';
+import { playback, type Playback, type Song } from '../source/android/hush-library';
 
 type Access = 'checking' | 'request' | 'settings' | 'granted';
 
@@ -18,7 +19,7 @@ export function usePlayer() {
     setScanning(true);
     setNotice('');
     try {
-      const result = await scanPhone(request);
+      const result = await readLibrary(request);
       if (result.status !== 'ready') {
         setTracks([]);
         setAccess(previous => result.status === 'never_ask_again' ||
@@ -64,7 +65,11 @@ export function usePlayer() {
     void scan();
     void poll();
     const subscription = AppState.addEventListener('change', status => {
-      active = status === 'active';
+      // Android can publish an initial active event after the first scan.
+      // Only a real return from the background needs another permission check.
+      const nextActive = status === 'active';
+      if (nextActive === active) return;
+      active = nextActive;
       clearTimeout(timer);
       if (active) {
         void scan();

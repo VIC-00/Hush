@@ -69,3 +69,25 @@ Protect data and establish performance baselines first. Fix playback recovery an
 - [Android UI adaptation](app/build-ui.cjs), [layout rules](app/android-ui.css), [state synchronization](app/native-ui.js), [player hook](app/usePlayer.ts)
 - [WebView and files](source/android/hush-library/android/src/main/java/expo/modules/hushlibrary/HushSurface.kt), [MediaStore scan](source/android/hush-library/android/src/main/java/expo/modules/hushlibrary/HushLibraryModule.kt), [playback](source/android/hush-library/android/src/main/java/expo/modules/hushlibrary/PlaybackService.kt), [queue persistence](source/android/hush-library/android/src/main/java/expo/modules/hushlibrary/QueueRecovery.kt)
 - [Packaging](app/android/app/build.gradle), [manifest](app/android/app/src/main/AndroidManifest.xml), [layout tests](app/tests/layout-check.cjs), [settings checks](app/tests/settings-check.cjs)
+
+## Performance follow-up · 0.12.14
+
+Offline on the same TECNO with the queue paused. Three process starts per version, medians in milliseconds. Tab timings use the second animation callback. The first launch after installation is excluded.
+
+| Version | Home ready | Library | Playlists | Almanac | Search | Home tab |
+|---|---:|---:|---:|---:|---:|---:|
+| 0.12.12 | 1703 | 63 | 35 | 59 | 110 | 36 |
+| 0.12.13 | 1780 | 71 | 36 | 63 | 88 | 36 |
+| 0.12.14 | 1985 | 53 | 41 | 62 | 90 | 35 |
+
+- Cold Home times were 1912/1306/1703 ms on 0.12.12 and 1540/2146/1985 ms on 0.12.14. Startup remains open. The first installation launch of 0.12.14 took 4222 ms. One Library visit still took 238 ms.
+- Two scans appeared on two out of three measured 0.12.13 starts. All three 0.12.14 runs had one scan, taking 145/208/184 ms. Queue item 82 and position 60489 ms survived both upgrades and all restarts.
+- Search now defers saved lyrics until a query needs them. The synthetic regression checks a lyric-only result, reuse and empty genre handling. Layout, type and automated checks passed.
+- One 0.12.14 start logged 30 skipped frames after the scan and before Home. Profile main-thread queue restoration, controller timeline updates and WebView rendering separately. Compare launch prefetch enabled and disabled with interleaved runs before drawing causal conclusions. No claim of faster cold startup.
+
+## Listening and artwork follow-up · 0.12.15
+
+- Rediscover now requires a qualifying prior listen at least seven days ago with no more recent qualifying play. On repeat requires two qualifying plays in the last 30 days. These use personal Almanac data, so the background listening gaps above remain relevant.
+- Transport shuffle buttons cycle six states on tap. Hold opens the descriptions. Tests cover mode priorities, artist separation, recent deferral, single and exhausted queues, the locked queue and the hold gesture. Queue restoration can now distinguish repeated track URIs by queue position in the explicit player order.
+- Library song actions and Now Playing settings expose individual artwork lookup. Removing artwork deletes Hush's saved copy, suppresses embedded art for that track and blocks bulk redownload. Device artwork can be restored. Test coverage uses a disposable IndexedDB record and stubbed network calls.
+- Outstanding verification includes long background sessions, changing shuffle during external playback, actual online requests with consent, and restoring device art after process death.

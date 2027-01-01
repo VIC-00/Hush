@@ -182,6 +182,7 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
     if (engine != null) {
       val p = engine.player
       message.put("queue",JSONArray(engine.order(p.shuffleModeEnabled).map { p.getMediaItemAt(it).mediaId }))
+      message.put("queueIndex",p.currentMediaItemIndex)
       message.put("uri",p.currentMediaItem?.mediaId).put("position",p.currentPosition)
         .put("playing",p.isPlaying).put("repeat",p.repeatMode).put("shuffle",p.shuffleModeEnabled)
     }
@@ -267,6 +268,27 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
         p.repeatMode = m.getInt("repeat").coerceIn(0,2)
         if (p.playbackState == Player.STATE_IDLE || p.playerError != null) p.prepare()
         p.playWhenReady = m.getBoolean("run")
+      }
+      "upcoming" -> {
+        val index = m.getInt("index")
+        // The player can advance between a tap and delivery of the command.
+        // Keep that transition instead of seeking back to the previous song.
+        if (p.currentMediaItemIndex != index || p.currentMediaItem?.mediaId != m.getString("uri")) {
+          publish()
+          return
+        }
+        val ids = m.getJSONArray("ids")
+        val next = (0 until ids.length()).map { media?.invoke(ids.getString(it)) }
+        if (next.any { it == null }) {
+          publish()
+          send(JSONObject().put("type","error"))
+          return
+        }
+        val start = index + 1
+        if (p.shuffleModeEnabled) p.shuffleModeEnabled = false
+        val before = p.currentPosition
+        p.replaceMediaItems(start, p.mediaItemCount, next.filterNotNull())
+        android.util.Log.i("HushTiming", "Upcoming replaced: playing=${p.isPlaying}, state=${p.playbackState}, positionDelta=${p.currentPosition-before} ms")
       }
       "queue" -> {
         val ids = m.getJSONArray("ids")

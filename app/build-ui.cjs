@@ -206,5 +206,61 @@ between("  if(theme&&typeof navigator!=='undefined'&&navigator.canShare){"," }ca
   if(text.length>48*1024*1024)return toast('Backup too large. Remove large images or fonts and retry.')
   device.send({action:'settingsExport',name,text})
 `);
+// Discovery uses only IDs and genres. Defer text and saved lyric reads to
+// actual queries, keeping each result local to this open search session.
+const lyricStart=html.indexOf('  let raw=memo[key]?.raw',html.indexOf('function sxBuild()'));
+const lyricEnd=html.indexOf('  const mood=',lyricStart);
+if(lyricStart<0||lyricEnd<0)throw Error('Search lyrics anchor missing');
+const lyricBody=html.slice(lyricStart,lyricEnd);
+replace(lyricBody,'  let indexedLyrics,indexedText\n');
+replace('title:sxNorm(songs[i]),text:sxNorm([songs[i]', 'get title(){return sxNorm(songs[i])},get text(){return indexedText??=sxNorm([songs[i]');
+replace("mood,...pl].join(' ')),lyric}", "mood,...pl].join(' '))},get lyric(){if(indexedLyrics!==undefined)return indexedLyrics;\n"+lyricBody+"return indexedLyrics=lyric}}");
+replace('   const lyric=x.lyric&&(!q||x.lyric.includes(q))\n','');
+replace('if(!rank&&lyric&&(sxTab===0||sxTab===5))rank=1','if(!rank&&(sxTab===0||sxTab===5)&&x.lyric&&(!q||x.lyric.includes(q)))rank=1');
+replace("  html+=sxHead('Browse by genre')","  if(sxIndex.some(x=>x.genre))html+=sxHead('Browse by genre')");
+// Android player interactions and listening history.
+replace('function tab(i){',fs.readFileSync(path.join(__dirname,'listening.js'),'utf8')+'\nfunction tab(i){');
+between(' let ids=visibleLib().sort((a,b)=>(i?-1:1)', ' if(picks.length)list(picks)', ' const picks=Almanac.homePicksFor(i===1)');
+replace('const api={today(){return db.log',`const api={
+ homePicksFor(repeatList){
+   const ids=new Map();
+   for(const i of visibleLib())if(!db.exclude.includes(idFor(i))&&!db.artists.includes(artists[i]))ids.set(idFor(i),i);
+   return homePicks(db.log,ids,repeatList,Date.now(),db.reset.Rankings);
+ },
+ today(){return db.log`);
+replace("Songs you return to will appear here.","Songs played twice in the last 30 days appear here.");
+replace("emptyView('Find your next song','Add music from another folder or choose more files.','Import music','importPage()')","emptyView('Nothing to rediscover yet','Songs you last listened to at least a week ago appear here.','Browse songs','show(1)',3)");
+between('function makeOrder(){','function plan(){',`function makeOrder(){
+ const q=current();
+ return playbackOrder(q.ids.filter(available),track,strategy,q,seen,recentAll,usage,likes,artists)
+}`);
+replace("if(i===1)return shuffleMenu();","if(i===1)return cycleShuffle();");
+replace('id="qmix" aria-label="Shuffle" onclick="shuffleSettings()"','id="qmix" aria-label="Shuffle" onclick="cycleShuffle()"');
+replace("if(fresh){seen=[track];current().round++}","if(fresh||i===2&&current().ids.filter(available).every(id=>id===track||seen.includes(id))){seen=[track];current().round++}");
+replace("Give liked songs more turns","Move liked songs earlier in the queue");
+replace("Exclude recent","Defer recent");
+replace("qb('Change artwork','coverForm()')","(single?qb('Search artwork online','onlineArtwork()'):'')+qb('Album artwork','coverForm()')+qb('Remove artwork','confirmRemoveArt()')");
+replace("panelShow('More options',['Add to playlist'","panelShow('More options',qb('Album artwork','currentArtwork()')+['Add to playlist'");
+replace("panelShow('Now Playing',setting('Layout'","panelShow('Now Playing',qb('Album artwork for this song','currentArtwork()')+setting('Layout'");
+replace("function coverForm(){libModal('Artwork',","function coverForm(){libModal('Artwork',qb('Remove artwork','confirmRemoveArt()')+(libTarget.some(i=>meta(i).source==='Removed')?qb('Restore device artwork','restoreDeviceArt()'):'')+");
+replace("function setLibCover(i,f){","function setLibCover(i,f){\n const previousCover=covers[i];");
+replace("covers[i]=URL.createObjectURL(f);cache.delete(i);updateAlbum(i)","covers[i]=URL.createObjectURL(f);device.refreshCover(i,previousCover);cache.delete(i);updateAlbum(i)");
+replace(" live.s=Math.round((live.s+delta)*1000)/1000",` const threshold=Math.max(1,Math.min(30,live.len>0?live.len/2:30)),before=live.s
+ live.s=Math.round((live.s+delta)*1000)/1000
+ if(before<threshold&&live.s>=threshold&&homeTab!==2)tab(homeTab)`);
+// Library playback reuses a single working queue. Named copies are independent.
+replace("n=queues.findIndex(q=>q.fromLibrary&&!q.lock)","n=libraryQueueSlot(queues,activeQ)");
+replace("let q=newQ(group||categories[cat],ordered);q.fromLibrary=true","let q=newQ(queueName(group||categories[cat],n),ordered);q.fromLibrary=true");
+replace("Object.assign(current(),{name:n,art:artDraft})","Object.assign(current(),{name:n,art:artDraft,fromLibrary:false})");
+replace("Object.assign(q,{name:n,art:artDraft,lock:false})","Object.assign(q,{name:n,art:artDraft,lock:false,fromLibrary:false})");
+replace(" stash();strategy=i;shuffle=i!==0",` stash();
+ if(strategy&&upcoming.length)(current().shuffleHeads??={})[strategy]=upcoming[0]
+ strategy=i;shuffle=i!==0`);
+replace("if(i!==strategy||fresh){","if(i!==strategy||fresh||i!==0){");
+replace("Start with the least recently played","Favour songs you haven’t heard recently");
+replace("'selectMode('+i+',true)'","'selectMode('+i+')'");
+replace("Choosing a mode starts a fresh order. Fair moves recent songs later so every song gets a turn.","Choose a mode to reshuffle. Fair keeps its heard list until the round ends.");
+replace("qb('Resume current order','box.close()')","qb('Resume current order','box.close()')+qb('Start a new Fair round','selectMode(2,true)')");
+between("function sessions(){","let artDraft=''",fs.readFileSync(path.join(__dirname,'queue-sessions.js'),'utf8'));
 fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,'hush.html'),html);

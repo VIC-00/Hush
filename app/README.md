@@ -105,3 +105,29 @@ On Android, `adb logcat -s HushTiming:D` shows a tab index or queue, time from c
 For the current Media3 queue, the play button sends a single toggle command and updates the transport icons without rebuilding the list. First play still sends the playlist when no native queue is attached. Hush ignores a repeat Play tap for up to 280 ms while waiting for confirmation. A confirmed start can be paused immediately. Buffering keeps the Pause control available while the native player intends to play. The bottom tabs and Queue report elapsed times to the first and second animation callbacks without including track names.
 
 To verify on device, restore a paused queue, tap Play once and check the media session for a playing state and advancing position. Pause, reopen Library, scroll through a long Queue and check the half-height lyrics controls. No online lookup is needed for these checks.
+
+## Offline performance checks in 0.12.14
+
+Run `npm test`, `npm run typecheck` and `node tests/layout-check.cjs` from this directory with local dependencies. The browser test opens Search on a synthetic library, verifies no lyric storage reads during discovery, and checks a lyric-only result and repeat query.
+
+The entry point starts a non-interactive permission check, scan and Media3 connection before mounting React. The first player hook consumes the pending result once. The normal post-scan poll still resolves saved queue URIs before Home is revealed. Later scans and permission requests remain explicit.
+
+For comparable measurements, keep the same library, selected track, paused queue, screen state and theme. Separate the first launch after installation from three subsequent process starts. On each run, record the current PID's `HushTiming` entries for Scan, Home ready and tab1 through tab4. Wait three seconds after Home ready, then tap Library, Playlists, Almanac, Search and Home one second apart. Report medians. Scan time overlaps other work. Home ready is measured from process start. Tab values are elapsed milliseconds to two successive WebView animation callbacks and do not measure the physical display or audio.
+
+## Home, shuffle and artwork in 0.12.15
+
+Home draws on recorded personal Almanac events. Rediscover takes up to four songs last heard seven or more days ago, oldest first. On repeat takes up to four songs with at least two qualifying plays over the last 30 days, sorted by count then recency. A qualifying play is at least one recorded second and either completed, 30 seconds long or half a shorter song. Unavailable songs, excluded artists, sample activity and events before the Rankings reset stay out. Background history gaps can still make the lists incomplete.
+
+Tap a transport shuffle button to cycle Off, Classic, Fair, Discovery, Favourites, Balanced and back to Off. Hold for half a second for descriptions. The queue's named mode button opens detailed options. Deferring recent tracks puts them last. Favourites weights position in the round. Fair skips seen tracks until a new round.
+
+Open Now Playing settings or More options, then Album artwork. Single-song Library actions also offer Search artwork online. Searches use data only on request. For several songs, use Library selection and Actions → Remove artwork. Removal deletes Hush's local cover copy and hides the original. Restore device artwork retries embedded or device art. Replacing a deleted custom copy requires choosing it again. Automatic cover searches skip deliberately removed images.
+
+## Queue management and reshuffling in 0.12.17
+
+Queue → queue title → Listening queues lists the saved song, position, mode and remaining count. Deleting requires confirmation. An inactive deletion preserves playback. Deleting the active queue opens another available session paused. With no other playable session, only the current track remains. Locked queues must first be unlocked. Queue deletion never deletes songs or playlists.
+
+New installs share the automatic startup queue with Library playback. Editing its name or making a copy protects the named session from later Library replacements. Existing same-name queues are preserved because their playback history, position and remaining order can differ.
+
+Each shuffled mode draws fresh priorities on selection. The queue remembers the previous next song per mode to avoid repeating it when another candidate respects the same recent and artist constraints. Discovery uses weighted recency. Balanced alternates recency and familiarity. Fair keeps the heard set across changes, skipping heard songs until exhaustion or an explicit new round. Off follows the original order. Reopening the app restores the active order without reshuffling.
+
+The 0.12.16 transport path updates only the upcoming Media3 items when history and the active item match. A mismatched player position requests the latest native queue rather than seeking backwards.

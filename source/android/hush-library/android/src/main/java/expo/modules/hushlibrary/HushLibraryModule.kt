@@ -211,6 +211,7 @@ class HushLibraryModule : Module() {
         "revision" to context.getSharedPreferences("hush.plays", Context.MODE_PRIVATE).getInt("revision", 0),
         "sleepMs" to (recovery?.remaining ?: 0.0),
         "count" to player.mediaItemCount,
+        "queueIndex" to player.currentMediaItemIndex,
         "uri" to player.currentMediaItem?.mediaId,
         "playing" to player.isPlaying,
         "buffering" to (player.playbackState == Player.STATE_BUFFERING),
@@ -304,6 +305,7 @@ class HushLibraryModule : Module() {
     }
 
     AsyncFunction("scan") {
+      val scanStart = android.os.SystemClock.elapsedRealtime()
       val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
         else Manifest.permission.READ_EXTERNAL_STORAGE
       check(context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
@@ -362,7 +364,10 @@ class HushLibraryModule : Module() {
         } else null
         media.mediaId to Entry(media, "${row["size"]}-${row["modified"]}-$albumId", album)
       }
-      mapOf("tracks" to rows.sortedBy { it["title"].toString().lowercase() },
+      // Compute the sort key once per file instead of twice per comparison.
+      val sorted = rows.map { it["title"].toString().lowercase() to it }.sortedBy { it.first }.map { it.second }
+      android.util.Log.i("HushTiming", "Scan took " + (android.os.SystemClock.elapsedRealtime()-scanStart) + " ms")
+      mapOf("tracks" to sorted,
         "unreadableVolumes" to failures)
     }
     AsyncFunction("hide") { uri: String, label: String ->

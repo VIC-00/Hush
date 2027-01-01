@@ -7,10 +7,12 @@ const dir=fs.mkdtempSync(join(require('node:os').tmpdir(),'hush-layout-'));
 const page=fs.readFileSync('.test-build/hush.html','utf8');
 fs.writeFileSync(join(dir,'check15.html'),page.replace('<script>',`<script>window.onerror=(e,u,l)=>parent.postMessage({report:[innerWidth,innerHeight,'ERROR '+l+e]},'*');`)+`<script>
 const pipe=new MessageChannel();
-const commands=[];
+const commands=[],edits=[];let monitoring=false;
 const sample=Array.from({length:719},(_,i)=>({uri:'content://test/'+i,artist:'A long artist name with even more featured artists '+i,title:'Long track title used for checking overflow '+i,album:'Album '+i,filename:'track.mp3',folder:'Music',size:1234,added:i,modified:2,durationMs:210000}));
 pipe.port1.onmessage=e=>{
  const m=JSON.parse(e.data);
+ if(m.action==='startCheck')monitoring=true;
+ if(monitoring&&['upcoming','queue','jump','seek','toggle'].includes(m.action))edits.push(m.action);
  if(m.action==='toggle'||m.action==='queue')commands.push([m.action,m.run]);
  if(m.action==='ready')pipe.port1.postMessage(JSON.stringify({type:'catalog',top:36,tracks:sample,queue:sample.map(t=>t.uri),uri:sample[2].uri,position:4000,playing:false,repeat:0,lists:[],plays:{},access:'granted',appearance:{edition:'Print',adaptive:true,mode:'Light'}}));
  if(m.action==='loaded')setTimeout(testUI,100);
@@ -56,6 +58,26 @@ try{
    }
  }
  endScene();lyricsSize(null);np.close();doc().raw=originalDoc;doc().offset=0;lastKey='';
+ // Opening discovery should not load every lyric document.
+ const originalRead=Storage.prototype.getItem;
+ let lyricReads=0;
+ Storage.prototype.getItem=function(key){
+   if(key.startsWith('hush.final.ly.')){
+     lyricReads++;
+     if(key.endsWith('content://test/417'))return JSON.stringify({raw:'[00:01]syntheticneedle'});
+   }
+   return originalRead.call(this,key);
+ };
+ try{
+   show(4);
+   if(lyricReads||sxout.textContent.includes('Browse by genre'))report.push('eager search or empty genre section');
+   sxq.value='syntheticneedle';sxRender();
+   if(!lyricReads||sxMatches.length!==1)report.push(['lyric search',lyricReads,sxMatches.length]);
+   const reads=lyricReads;
+   sxRender();
+   if(lyricReads!==reads)report.push('lyrics read twice');
+   $('#finder').close();show(0);
+ }finally{Storage.prototype.getItem=originalRead}
  for(const edition of ['Original','Print','Hybrid']){
   Editions.pick(edition);
   const headers=[];
@@ -118,7 +140,60 @@ try{
   full();const before=track;advance(false);
   if(track===before||$("#song").textContent!==songs[track])report.push("next track stale");
   previous();if(track!==before||$("#song").textContent!==songs[before])report.push("previous track stale");
-  document.title=JSON.stringify(report);parent.postMessage({report},"*")
+  device.send({action:'startCheck'});
+  const initialMode=strategy;
+  for(let n=1;n<=6;n++){
+    const selector=n===1?'#pins button[onclick="act(1)"]':n===2?'#qmix':'#mix';
+    $(selector).click();
+    if(strategy!==(initialMode+n)%6||sheet.open)report.push('shuffle cycle '+n);
+  }
+  current().lock=true;cycleShuffle();current().lock=false;
+  if(strategy!==initialMode)report.push('changed locked queue');
+  const shuffleButton=$('#mix');
+  shuffleButton.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,isPrimary:true,button:0,pointerId:7}));
+  setTimeout(async()=>{
+    try{
+      if(!edits.length||edits.some(x=>x!=='upcoming'))report.push(['shuffle interrupted track',edits]);
+      if(!sheet.open||!hints.every(h=>$('#sheetBody').textContent.includes(h)))report.push('shuffle hold menu');
+      shuffleButton.click();
+      if(strategy!==initialMode)report.push('shuffle hold cycled');
+      sheet.close();
+      playerPrefs();$('#sheetBody button[onclick="currentArtwork()"]').click();
+      if(!libBox.open||libTarget[0]!==track)report.push('player artwork target');
+      onlineArtwork();if(!$('#artWords')?.value)report.push('artwork lookup');
+      const target=track,key='cover:'+target;
+      await fileDB(key,new Blob(['sample']));
+      meta(target).source='Custom';meta(target).art=true;
+      confirmRemoveArt();await removeSelectedArt();
+      if(await fileDB(key)||meta(target).source!=='Removed'||meta(target).art||await device.loadCover(target,true))report.push('artwork removal');
+      if(JSON.parse(localStorage.getItem('hush.final.hush.collection.1')).meta[target].source!=='Removed')report.push('removal persistence');
+      np.close();openDeck();
+      const original=current(),oldTrack=track;
+      queues.unshift(newQ('All songs',[track,...upcoming.slice(0,4)]));activeQ++;
+      for(const ed of ['Print','Hybrid','Original']){
+        Editions.pick(ed);sessions();
+        for(const btn of document.querySelectorAll('.sessionDelete')){
+          if(btn.getBoundingClientRect().right>innerWidth||btn.clientHeight<44)report.push('session delete layout');
+        }
+      }
+      $('.sessionDelete').click();
+      if($('#boxTitle').textContent!=='Delete queue?'||queues.length!==2)report.push('confirmation');
+      $('#boxBody button:last-of-type').click();
+      if(queues.length!==2)report.push('cancel removed queue');
+      $('.sessionDelete').click();$('#boxBody button').click();
+      if(queues.length!==1||current()!==original||track!==oldTrack||activeQ!==0)report.push('inactive deletion');
+      const saved=JSON.parse(localStorage.getItem('hush.final.hush.deck.v1'));
+      if(saved.activeQ!==0||saved.queues.length!==1)report.push('deleted queue persisted');
+      queues.push(newQ('Second',[upcoming[0],track]));
+      original.lock=true;deleteSession(0,1);original.lock=false;
+      if(queues.length!==2)report.push('lock ignored');
+      deleteSession(0,1);
+      if(playing||current().name!=='Second'||activeQ!==0)report.push('active deletion');
+      const last=track;deleteSession(0,-1);
+      if(queues.length!==1||upcoming.length||historyStack.length||track!==last)report.push('last queue deletion');
+    }catch(e){report.push(e.stack.slice(0,200))}
+    document.title=JSON.stringify(report);parent.postMessage({report},"*")
+  },550)
  },50)
 }catch(e){parent.postMessage({report:[innerWidth,innerHeight,'FAIL '+e.stack.slice(0,200)]},'*')}
 }
@@ -137,9 +212,9 @@ onmessage=e=>{if(e.data?.report){reports.push(e.data.report);document.title=JSON
 try{
  const output=execFileSync(process.env.CHROME_BIN||'google-chrome',[
   '--headless','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND',
-  '--user-data-dir='+join(dir,'profile'),'--window-size=1400,1100','--virtual-time-budget=6500',
+  '--user-data-dir='+join(dir,'profile'),'--window-size=1400,1100','--virtual-time-budget=16000',
   '--dump-dom',pathToFileURL(view).href
- ],{encoding:'utf8',timeout:60000,maxBuffer:4096*1024});
+ ],{encoding:'utf8',timeout:120000,maxBuffer:4096*1024});
  const runs=JSON.parse(output.match(/<title>([^<]*)/)[1]);
  if(runs.some(r=>typeof r[2]==='string'))throw Error(JSON.stringify(runs[0]));
  assert.deepEqual(runs.map(r=>r[0]).sort(),[320,360,412]);

@@ -63,13 +63,13 @@ function missingDetail(i){
  return artworkNotes.get(i)||(!trackCoverTerms(i)?'Check artist and title':!lengths[i]?'Missing duration':artists[i]);
 }
 function bulkArtwork(){
- const count=local().filter(i=>!meta(i).art).length;
+ const count=local().filter(i=>!meta(i).art&&meta(i).source!=='Removed').length;
  panel('Missing covers','<p>'+count+' tracks without artwork</p><p>Search Apple for each song by artist and title, including names extracted from music filenames. Hush saves clear matches locally and leaves uncertain tracks for review. Existing covers and audio files stay unchanged.</p><p>Uses Wi-Fi or mobile data. Keep this screen open. You can stop anytime and keep saved covers.</p>'+
  (count?button('Search & download','downloadArtwork()','Check local artwork first',true):''),'art()');
 }
 async function downloadArtwork(){
  if(scanning)return libMsg('Another scan is running.');
- const ids=local().filter(i=>!meta(i).art);
+ const ids=local().filter(i=>!meta(i).art&&meta(i).source!=='Removed');
  scanning=true;abort=false;
  let skipped=0,unmatched=0,searched=0,saved=0,checked=0,errors=0,localCount=0,next=0,failures=0,reason='';
  panel('Finding artwork','<p id="bulkStatus" role="status"></p><progress id="bulkProgress" style="width:100%;accent-color:var(--accent)" max="'+ids.length+'"></progress>'+button('Stop','stop()'),'art()');
@@ -84,7 +84,7 @@ async function downloadArtwork(){
  try{
    for(const i of ids){
      if(!running())break;
-     if(!fileData[i]||meta(i).art){skipped++;checked++;update();continue}
+     if(!fileData[i]||meta(i).art||meta(i).source==='Removed'){skipped++;checked++;update();continue}
      if(await device.loadCover(i,true)){localCount++;saveLP();checked++;update();continue}
      const terms=trackCoverTerms(i);
      if(!terms||!lengths[i]){artworkNotes.delete(i);skipped++;checked++;update();continue}
@@ -98,14 +98,14 @@ async function downloadArtwork(){
        if(!response.ok)throw Error();
        const hit=chooseCover(terms,lengths[i],meta(i).album,await response.json());
        if(!hit){artworkNotes.set(i,'No clear match · '+terms.title);unmatched++;}
-       if(hit&&running()&&!meta(i).art){
+       if(hit&&running()&&!meta(i).art&&meta(i).source!=='Removed'){
          const image=await fetch('/art-image?large=1&url='+encodeURIComponent(hit.url),{cache:'no-store'});
          if(!image.ok)throw Error();
          const blob=await image.blob();
          const bitmap=await createImageBitmap(blob);
          bitmap.close();
          if(!running())break;
-         if(fileData[i]&&!meta(i).art){
+         if(fileData[i]&&!meta(i).art&&meta(i).source!=='Removed'){
            try{await fileDB('cover:'+i,blob)}catch{checked++;errors++;reason='Could not save artwork. Check available storage.';break}
            Object.assign(meta(i),{art:true,source:'Custom'});
            delete meta(i).issue;
@@ -123,7 +123,7 @@ async function downloadArtwork(){
    scanning=false;saveLP();refreshLib(true);
    if(open())panel(abort||reason?'Search stopped':'Artwork results',
      '<p>'+saved+' downloaded · '+localCount+' found locally · '+errors+' failed</p><p>'+checked+' of '+ids.length+' checked · '+searched+' searched online · '+unmatched+' without a clear match · '+skipped+' skipped</p><p>'+reason+'</p>'+
-     button('Review missing covers','review(0)',local().filter(i=>!meta(i).art).length+' remaining')+
+     button('Review missing covers','review(0)',local().filter(i=>!meta(i).art&&meta(i).source!=='Removed').length+' remaining')+
      button('Search again','bulkArtwork()'),'art()');
  }
 }

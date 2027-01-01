@@ -2,13 +2,13 @@
   "expo": {
     "name": "Hush",
     "slug": "hush-player",
-    "version": "0.12.12",
+    "version": "0.12.17",
     "orientation": "portrait",
     "platforms": ["android"],
     "newArchEnabled": false,
     "android": {
       "package": "app.hush.player",
-      "versionCode": 26,
+      "versionCode": 31,
       "edgeToEdgeEnabled": true,
       "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW"]
     },
