@@ -18,6 +18,27 @@ module.exports = function configureWindow(android) {
     fs.writeFileSync(activity,src);
   }
   fs.copyFileSync(path.join(__dirname,'HushLaunch.kt'),path.join(pkg,'HushLaunch.kt'));
+  const fallback=path.join(pkg,'ReactFallbackActivity.kt');
+  if(src.includes('class MainActivity : ReactActivity()')){
+    fs.writeFileSync(fallback,src.replaceAll('MainActivity','ReactFallbackActivity'));
+  }
+  if(!fs.existsSync(fallback))throw Error('Missing React fallback');
+  fs.copyFileSync(path.join(__dirname,'MainActivity.kt'),activity);
+  const manifest=path.join(main,'AndroidManifest.xml');
+  const contents=fs.readFileSync(manifest,'utf8');
+  if(!contents.includes('ReactFallbackActivity')){
+    fs.writeFileSync(manifest,contents.replace('</application>',`  <activity android:name=".ReactFallbackActivity" android:exported="false" android:theme="@style/AppTheme" android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode"/>
+  </application>`));
+  }
+  const gradle=path.join(android,'app/build.gradle');
+  const build=fs.readFileSync(gradle,'utf8');
+  if(!build.includes('hushAbis'))fs.appendFileSync(gradle,`
+def hushAbis = project.findProperty("reactNativeArchitectures")?.split(",")
+if (hushAbis) {
+    android.defaultConfig.ndk { abiFilters(*hushAbis) }
+}
+`);
+  if(!build.includes("project(':hush-library')"))fs.appendFileSync(gradle,"\ndependencies { implementation project(':hush-library') }\n");
   const styles=path.join(main,'res/values/styles.xml');
   let xml=fs.readFileSync(styles,'utf8');
   if(!xml.includes('hush_launch_mark')){

@@ -24,6 +24,15 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
   override val shouldUseAndroidLayout = true
   private val onAction by EventDispatcher()
   companion object { const val ART_PICK = 4173 }
+  internal val page = HushPage(context, { appContext.currentActivity }) { onAction(it) }
+  init { addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
+}
+
+@UnstableApi
+@SuppressLint("SetJavaScriptEnabled")
+internal class HushPage(context: Context, private val activityProvider: () -> android.app.Activity?,
+  private val onAction: (Map<String, Any>) -> Unit) : android.widget.FrameLayout(context) {
+  private val ART_PICK = HushSurface.ART_PICK
   var picking: (() -> Unit)? = null
   private var pending: ValueCallback<Array<Uri>>? = null
   private var imageOnly = true
@@ -33,7 +42,7 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
   }
   private fun exportSettings(m: JSONObject) {
     if (exportText != null || pending != null) return
-    val activity = appContext.currentActivity ?: return
+    val activity = activityProvider() ?: return
     val name = m.getString("name")
     if (name !in setOf("Hush-Settings.json", "Hush-Theme.json")) return
     val text = m.getString("text")
@@ -73,7 +82,7 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
     pending = null
   }
 
-  private val warmPage = appContext.currentActivity?.window?.decorView
+  private val warmPage = activityProvider()?.window?.decorView
     ?.findViewWithTag<View>("hush.soundcheck")?.let { launch ->
       val page = launch.getTag(R.id.hush_preloaded_page) as? WebView
       launch.setTag(R.id.hush_preloaded_page, null)
@@ -109,7 +118,7 @@ class HushSurface(context: Context, appContext: AppContext) : ExpoView(context, 
         // File providers often identify fonts and LRC files as binary. The
         // originating settings/import form validates the user-selected content.
         if (!imageOnly && types.none { it in setOf(".json","application/json",".ttf",".otf",".woff",".woff2",".txt",".lrc","text/plain") || it.startsWith("font/") }) return false
-        val activity = appContext.currentActivity ?: return false
+        val activity = activityProvider() ?: return false
         pending?.onReceiveValue(null)
         pending = callback
         picking?.invoke()

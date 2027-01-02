@@ -1,7 +1,7 @@
 // This file is appended to the approved UI's classic script at build time.
 // Android owns playback. The UI owns presentation, navigation and queue edits.
 window.device = (() => {
-  let channel, started=false, applying=false, lastOrder='', lastRepeat=-1, lastSpeed=1;
+  let warmupAllowed=false, channel, started=false, applying=false, lastOrder='', lastRepeat=-1, lastSpeed=1;
   let lastUri='', lastRun=false, ignoreBefore=0, granted=false, lastColor='';
   let ids=new Map(), uris=[];
   const storageKey='hush.native.ids.v1';
@@ -251,7 +251,7 @@ window.device = (() => {
     }
     loadCover(track);
     // Prefetch the next screen from local files only, once per new lineup.
-    if(started&&observe.next!==upcoming[0]){
+    if(warmupAllowed&&started&&observe.next!==upcoming[0]){
       observe.next=upcoming[0];
       (window.requestIdleCallback||window.setTimeout)(()=>{
         for(const id of upcoming.slice(0,8))loadCover(id);
@@ -285,6 +285,13 @@ window.device = (() => {
     const importing=first && !localStorage.getItem('hush.native.imported');
     const initialLength=uris.length;
     for(const t of m.tracks){
+      if(m.rawLabels){
+        const title=t.title.trim()||t.filename;
+        const clean=title.includes('_')||title===t.filename
+          ? title.replace(/\.(mp3|m4a|ogg|wav|flac|opus|aac)$/i,'').replace(/_+/g,' ').replace(/\s+/g,' ').trim() : null;
+        t.title=clean?clean.replace(/\s+[(\[]?official (music )?(video|audio)\b.*$/i,'').trim()||clean:title;
+        if(!t.artist.trim()||t.artist==='<unknown>')t.artist='Unknown artist';
+      }
       let i=ids.get(t.uri);
       if(i===undefined){i=uris.length;ids.set(t.uri,i);uris.push(t.uri);}
       fileData[i]={key:t.uri,url:'native:'+i};
@@ -379,10 +386,15 @@ window.device = (() => {
         send({action:'loaded'});
         if(!granted)return;
         const idle=window.requestIdleCallback||window.setTimeout;
-        idle(()=>{
+        const warmup=()=>idle(()=>{
+          warmupAllowed=true;
+          observe();
           prepareShelf();
           idle(()=>{if(!deck.open&&!historyView&&!multi&&!$('#qterm').value&&upcoming.length)showRows();});
         });
+        // Keep hidden rows and offscreen artwork out of the initial Home draw.
+        if(first)requestAnimationFrame(()=>setTimeout(warmup,250));
+        else warmup();
       });
     };
     if(first)Promise.race([loadCover(track),new Promise(r=>setTimeout(r,110))]).then(reveal);

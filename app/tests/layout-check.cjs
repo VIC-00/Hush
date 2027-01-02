@@ -9,18 +9,21 @@ fs.writeFileSync(join(dir,'check15.html'),page.replace('<script>',`<script>windo
 const pipe=new MessageChannel();
 const commands=[],edits=[];let monitoring=false;
 const sample=Array.from({length:719},(_,i)=>({uri:'content://test/'+i,artist:'A long artist name with even more featured artists '+i,title:'Long track title used for checking overflow '+i,album:'Album '+i,filename:'track.mp3',folder:'Music',size:1234,added:i,modified:2,durationMs:210000}));
+sample[2].title='Track_Title_Official_Music_Video.mp3';
+sample[2].artist='<unknown>';
 pipe.port1.onmessage=e=>{
  const m=JSON.parse(e.data);
  if(m.action==='startCheck')monitoring=true;
  if(monitoring&&['upcoming','queue','jump','seek','toggle'].includes(m.action))edits.push(m.action);
  if(m.action==='toggle'||m.action==='queue')commands.push([m.action,m.run]);
- if(m.action==='ready')pipe.port1.postMessage(JSON.stringify({type:'catalog',top:36,tracks:sample,queue:sample.map(t=>t.uri),uri:sample[2].uri,position:4000,playing:false,repeat:0,lists:[],plays:{},access:'granted',appearance:{edition:'Print',adaptive:true,mode:'Light'}}));
+ if(m.action==='ready')pipe.port1.postMessage(JSON.stringify({type:'catalog',rawLabels:true,top:36,tracks:sample,queue:sample.map(t=>t.uri),uri:sample[2].uri,position:4000,playing:false,repeat:0,lists:[],plays:{},access:'granted',appearance:{edition:'Print',adaptive:true,mode:'Light'}}));
  if(m.action==='loaded')setTimeout(testUI,100);
 };
 window.postMessage('hush','*',[pipe.port2]);
 function testUI(){
 const report=[innerWidth,innerHeight];
 try{
+ if(songs[track]!=='Track Title'||artists[track]!=='Unknown artist')report.push('Android labels');
  $('.toggle').click();$('.toggle').click();
  if(!playing||$('.orbit').ariaLabel.indexOf('Pause')!==0)report.push('play feedback failed');
  show(1);report.push(['library',shown.length,shelf.querySelectorAll('.libtrack').length]);

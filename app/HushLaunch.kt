@@ -47,7 +47,7 @@ internal class HushLaunch(activity: Activity) : FrameLayout(activity) {
   private var closing = false
   private val timeout = Runnable { finishLaunch() }
 
-  fun show(activity: Activity) {
+  fun show(activity: Activity, preload: Boolean = true) {
     tag = "hush.soundcheck"
     contentDescription = "Hush"
     setBackgroundColor(Color.rgb(20,20,20))
@@ -63,7 +63,8 @@ internal class HushLaunch(activity: Activity) : FrameLayout(activity) {
         canvas.drawText("hush.",0f,62f,paint)
       }
     }
-    addView(word, LayoutParams(-1,-1))
+    val size = (200 * resources.displayMetrics.density).toInt()
+    addView(word, LayoutParams(size,size,Gravity.CENTER))
     val vector = intro.drawable as AnimatedVectorDrawable
     vector.start()
     if (motion) {
@@ -72,6 +73,7 @@ internal class HushLaunch(activity: Activity) : FrameLayout(activity) {
       word.animate().alpha(1f).translationY(0f).setStartDelay(670).setDuration(230).start()
     } else vector.stop()
     postDelayed(timeout, 18000)
+    if (!preload) return
     // Parse the bundled page in parallel with React startup and media recovery.
     postOnAnimation { post {
       if (!isAttachedToWindow || closing || isActivated) return@post
@@ -115,8 +117,15 @@ internal class HushLaunch(activity: Activity) : FrameLayout(activity) {
     if (closing || !isAttachedToWindow) return
     closing = true
     removeCallbacks(timeout)
-    animate().alpha(0f).setDuration(if (motion) 70 else 0).withEndAction {
-      (parent as? ViewGroup)?.removeView(this)
-    }.start()
+    // Reveal the visually ready page without blending two full-screen layers.
+    val root = parent as? ViewGroup ?: return
+    if (isActivated && Build.VERSION.SDK_INT >= 29 && root.isHardwareAccelerated) {
+      root.viewTreeObserver.registerFrameCommitCallback {
+        val elapsed = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
+        android.util.Log.i("HushTiming", "Home frame committed at $elapsed ms")
+      }
+    }
+    root.removeView(this)
+    root.invalidate()
   }
 }

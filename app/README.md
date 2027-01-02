@@ -131,3 +131,17 @@ New installs share the automatic startup queue with Library playback. Editing it
 Each shuffled mode draws fresh priorities on selection. The queue remembers the previous next song per mode to avoid repeating it when another candidate respects the same recent and artist constraints. Discovery uses weighted recency. Balanced alternates recency and familiarity. Fair keeps the heard set across changes, skipping heard songs until exhaustion or an explicit new round. Off follows the original order. Reopening the app restores the active order without reshuffling.
 
 The 0.12.16 transport path updates only the upcoming Media3 items when history and the active item match. A mismatched player position requests the latest native queue rather than seeking backwards.
+
+## Original Android startup in 0.12.18
+
+MainActivity now mounts the existing local Hush document directly through HushHost and HushPage. HushEngine shares the MediaStore scan, cover resolver, Media3 controller, queue recovery and playback snapshot logic with the Expo fallback. Metadata collection and JSON encoding run on a worker. On API 28 and up, provider class loading starts in parallel. WebView construction, Media3 commands and view updates stay on the main thread. The approved launch artwork, document origin, IDs, preferences and IndexedDB database remain unchanged.
+
+The normal launch no longer needs the React tree, the JavaScript catalogue mapping in Surface.tsx or a return trip through Expo. The React activity remains an unexported fallback for explicit startup failure or a 16-second load timeout. The generated project is derived from MainActivity.kt, HushLaunch.kt and configure-window.cjs. From app, apply window changes with `node -e "require('./configure-window.cjs')('android')"` before rebuilding an existing Android tree.
+
+Record logcat with the new process ID on each cold start. HushTiming timestamps relative to process start include Page create, Page attached, Catalogue encoded, Catalogue handed off, and Home ready. The scan entry is elapsed scan time. Catalogue handoff means the data reached the page host and can precede the document becoming ready. Home ready remains the WebView visual state callback. Compare against Android frame statistics separately because Choreographer only warns about large gaps. Record the post-install launch separately and keep the queue, screen and other device conditions comparable.
+
+## Launch measurements in 0.12.19
+
+Use the Gradle property `-PreactNativeArchitectures=arm64-v8a` to package only ARM64 libraries for the TECNO. The launch wordmark animates in a bounded view. The cover is removed directly when the page is ready. Offscreen artwork, Library and Queue warmup yield to the initial Home render.
+
+On hardware-accelerated Android 10+ devices, compare the HushTiming messages for Home ready and Home frame committed. The latter tracks the window frame submission after the cover is removed. Neither measures physical display latency. Measure launches immediately after installing separately from subsequent process restarts.

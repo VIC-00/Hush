@@ -91,3 +91,26 @@ Offline on the same TECNO with the queue paused. Three process starts per versio
 - Transport shuffle buttons cycle six states on tap. Hold opens the descriptions. Tests cover mode priorities, artist separation, recent deferral, single and exhausted queues, the locked queue and the hold gesture. Queue restoration can now distinguish repeated track URIs by queue position in the explicit player order.
 - Library song actions and Now Playing settings expose individual artwork lookup. Removing artwork deletes Hush's saved copy, suppresses embedded art for that track and blocks bulk redownload. Device artwork can be restored. Test coverage uses a disposable IndexedDB record and stubbed network calls.
 - Outstanding verification includes long background sessions, changing shuffle during external playback, actual online requests with consent, and restoring device art after process death.
+
+## Cold startup · original Hush 0.12.18
+
+Offline USB measurements on the TECNO CI6 with the same paused queue. Each run stopped the app process, opened MainActivity and waited for the WebView visual state callback. The 0.12.18 installation launch took 9,724 ms and is reported separately. Device load, OS caches and the order of runs were uncontrolled, so the measurements describe this phone session.
+
+| Measure | 0.12.17 · 5 runs | 0.12.18 · 10 runs |
+|---|---:|---:|
+| Median Home ready | 4,796 ms | 1,464 ms |
+| Range | 4,445–9,045 ms | 1,397–2,187 ms |
+| Runs with a Choreographer skipped-frame warning before Home ready | 5 of 5 | 0 of 10 |
+| Median Android janky frame count per startup capture | 25 | 18 |
+
+Home times in milliseconds were 9045, 4445, 4743, 4796 and 5983 before. After the change they were 1839, 2187, 1398, 1573, 1472, 1705, 1397, 1455, 1432 and 1433. Frame statistics include a short settling interval after Home. Fewer warnings do not mean every frame met its deadline.
+
+The direct Kotlin activity feeds the same local web interface from the shared scanner and Media3 service. The saved track resumed paused at 37.821 seconds. Verified the 710-song Library, Queue with 690 upcoming tracks, Back, returning from the background, the saved appearance and artwork. The sampled Library and Queue second animation callbacks were 31 and 86 ms. All 36 automated tests, TypeScript and three widths in each edition passed.
+
+Still open: first-install performance, smaller frame stalls, and device verification of clean-install permissions, system file pickers, denied access and fallback activity after the host change. No library reset, remote searches or Hush Native changes.
+
+## 0.12.19 · TECNO startup follow-up
+
+Offline, existing library retained. Ten ordinary cold launches per version, gfxinfo sampled about 350 ms after Home ready. Median Home ready moved from 1464 to 1408 ms and median janky frames from 18 to 16. Median longest noninitial frame was essentially unchanged (351 vs 352 ms). New window commit marker median 1662 ms, range 1605–1811 ms. No large skipped-frame warnings before Home on those ten new runs.
+
+Two immediate launches after installing over existing data committed Home at 4608 and 4516 ms. Worst noninitial frames were 1725 and 1639 ms, compared to 2277 ms in one previous-version reinstall. The previous build had no window commit marker. The slow graphics work can occur on either side of the page-ready signal. Further graphics tracing needed. Clean onboarding was not measured.
