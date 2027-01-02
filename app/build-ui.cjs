@@ -325,5 +325,32 @@ replace("panel('Backup & restore','<p>Save three separate backups.",`panel('Back
 // The outgoing page must never save stale Almanac or Studio data over a restore.
 html=html.replaceAll("window.addEventListener('pagehide',save)", "window.addEventListener('pagehide',()=>{if(loaded&&!localStorage.getItem('hush.native.restoring'))save()})");
 replace('function flushSessions(){','function flushSessions(){if(!loaded)return;');
+
+// Original Android library. Folder choices only affect Hush visibility.
+between('async function rescan(){','function captureMeta(', 'function rescan(){device.access()}');
+replace("qb('Library tools','Care.home()')","qb('Music folders','Care.dirs()')+qb('Library tools','Care.home()')");
+between('function dirs(){','function folder(j,on)',`function dirs(){
+ const counts=new Map()
+ for(const i of all()){
+  const f=meta(i).folder
+  if(f)counts.set(f,(counts.get(f)||0)+1)
+ }
+ const off=lp.excluded||[]
+ folders=[...new Set([...counts.keys(),...off])].sort()
+ panel('Music folders',button('Refresh library','rescanDevice()','Check Android for added, moved or removed audio')+
+ '<div id="importState" role="status"></div><p>Turn off a folder to hide its songs and subfolders in Hush. Files stay on your device. Counts are for each folder only.</p>'+
+ folders.map((f,i)=>{
+  const parent=off.find(p=>f.startsWith(p+'/'))
+  const count=counts.get(f)||0
+  return '<label><span style="min-width:0;overflow-wrap:anywhere">'+esc(f)+'<br><small>'+count+(count===1?' song':' songs')+(parent?' · Hidden by '+esc(parent):'')+'</small></span><input type="checkbox" '+(parent?'disabled':off.includes(f)?'':'checked')+' onchange="Care.folder('+i+',this.checked)"></label>'
+ }).join(''))
+}
+`);
+replace("return {screenName(){return screen}","return {rescanDevice(){device.access()},screenName(){return screen}");
+replace("Object.assign(meta(i),patch);","Object.assign(meta(i).edits??={},patch);Object.assign(meta(i),patch);");
+replace("if(s)patch[k]=s","if(s&&(libTarget.length!==1||s!==$('#tag'+k).defaultValue))patch[k]=s");
+replace("next.meta[i][k]=safe(t.tags[k])","{next.meta[i][k]=safe(t.tags[k]);(next.meta[i].edits??={})[k]=next.meta[i][k]}");
+replace("Album:m.album,Artwork:m.issue","Album:m.album,'Album artist':m.albumArtist||'—',Composer:m.composer||'—',Disc:m.disc||'—',Track:m.trackNumber||'—',Artwork:m.issue");
+replace("Size:bytes(i),File:m.path","Size:bytes(i),Storage:m.volume||'—',File:m.path");
 fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,'hush.html'),html);

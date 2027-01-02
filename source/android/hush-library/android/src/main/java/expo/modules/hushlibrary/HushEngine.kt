@@ -55,6 +55,9 @@ internal class HushEngine(private val context: Context) {
       .setTitle(row["title"].toString())
       .setArtist(row["artist"].toString())
       .setAlbumTitle(row["album"].toString())
+      .setAlbumArtist(row["albumArtist"] as? String)
+      .setComposer(row["composer"] as? String)
+      .setGenre(row["genre"] as? String)
       .build()
     return MediaItem.Builder().setUri(uri).setMediaId(uri).setMediaMetadata(info).build()
   }
@@ -162,15 +165,33 @@ internal class HushEngine(private val context: Context) {
             if (Build.VERSION.SDK_INT >= 29) Audio.RELATIVE_PATH else Audio.DATA, Audio.YEAR, Audio.DATE_ADDED, Audio.ALBUM_ID)
           val batch = mutableListOf<Map<String, Any>>()
           try {
-            val cursor = context.contentResolver.query(collection, columns, null, null, null)
+            // Some OEM providers reject optional columns. Keep the basic scan usable.
+            val extra = if (Build.VERSION.SDK_INT >= 30)
+              arrayOf(Audio.COMPOSER, Audio.ALBUM_ARTIST, Audio.GENRE, Audio.TRACK, Audio.DISC_NUMBER)
+            else arrayOf(Audio.COMPOSER, Audio.TRACK)
+            val cursor = try {
+              context.contentResolver.query(collection, columns + extra, null, null, null)
+            } catch (_: IllegalArgumentException) {
+              context.contentResolver.query(collection, columns, null, null, null)
+            }
             checkNotNull(cursor)
             cursor.use { c ->
+              val composer = c.getColumnIndex(Audio.COMPOSER)
+              val albumArtist = c.getColumnIndex("album_artist")
+              val genre = c.getColumnIndex("genre")
+              val track = c.getColumnIndex(Audio.TRACK)
+              val disc = c.getColumnIndex("disc_number")
+              fun tag(i: Int) = if (i < 0) "" else c.getString(i).orEmpty().trim().let { if (it == "<unknown>") "" else it }
               while (c.moveToNext()) {
+                val number = tag(track).substringBefore('/').toIntOrNull() ?: 0
                 val uri = ContentUris.withAppendedId(collection, c.getLong(0)).toString()
                 val path = c.getString(9).orEmpty()
                 val folder = if (Build.VERSION.SDK_INT >= 29) path.trimEnd('/') else path.substringBeforeLast('/', "")
                 batch.add(mapOf(
                   "albumId" to c.getLong(12).toString(), "folder" to folder.ifBlank { "/" }, "volume" to volume,
+                  "genre" to tag(genre), "albumArtist" to tag(albumArtist), "composer" to tag(composer),
+                  "trackNumber" to number % 1000,
+                  "disc" to (tag(disc).substringBefore('/').toIntOrNull() ?: number / 1000),
                   "year" to c.getInt(10), "added" to c.getLong(11).toDouble(),
                   "uri" to uri, "filename" to c.getString(1).orEmpty(),
                   "title" to (c.getString(2)?.takeIf { it.isNotBlank() } ?: c.getString(1).orEmpty()),
@@ -204,7 +225,8 @@ internal class HushEngine(private val context: Context) {
       }
       // Compute the sort key once per file instead of twice per comparison.
       val sorted = rows.map { it["title"].toString().lowercase() to it }.sortedBy { it.first }.map { it.second }
-      android.util.Log.i("HushTiming", "Scan took " + (android.os.SystemClock.elapsedRealtime()-scanStart) + " ms")
+      android.util.Log.i("HushTiming", "Scan took " + (android.os.SystemClock.elapsedRealtime()-scanStart) + " ms, tracks=" + rows.size +
+        ", genres=" + rows.count { !it["genre"]?.toString().isNullOrBlank() } + ", fallback=" + failures.size)
       return mapOf("tracks" to sorted,
         "unreadableVolumes" to failures)
     }

@@ -10,8 +10,9 @@ let restored,stage=0
 const sample=Array.from({length:5},(_,i)=>({uri:'content://test/'+i,artist:'Artist',title:'Song '+i,album:'Album',filename:i+'.mp3',folder:'Music',size:100+i,added:i,modified:2,durationMs:210000}))
 pipe.port1.onmessage=e=>{
  const m=JSON.parse(e.data)
- if(m.action==='ready'){
-  if(sessionStorage.reloaded)sample[1].uri='content://test/reindexed'
+ if(m.action==='ready'||m.action==='scan'){
+  if(m.action==='scan')Object.assign(sample[0],{filename:'Moved.mp3',folder:'Music/New',album:'Rescanned',year:2026,albumArtist:'Various',genre:'Jazz',composer:'Example',trackNumber:4,disc:2})
+  if(sessionStorage.reloaded){sample[1].uri='content://test/reindexed';sample[0].filename='Moved.mp3'}
   sendTest({type:'catalog',rawLabels:true,top:36,tracks:sample,queue:[],playing:false,repeat:0,lists:[],plays:{},access:'granted',appearance:{edition:'Print',adaptive:true,mode:'Light'}})
  }
  if(m.action==='archiveBlock'){
@@ -38,6 +39,18 @@ async function start(){
    ok(JSON.parse(localStorage.getItem('hush.final.hush.almanac.v1')).exclude.includes('content://test/reindexed'),'almanac')
    return result('PASS')
  }
+ if(stage===0){
+  stage=1
+  libTarget=[6];tagForm();$('#tagalbum').value='Local edit';applyTags()
+  rescan();return
+ }
+ ok(meta(6).album==='Local edit'&&meta(6).year==='2026','edit survives scan')
+ ok(keyFor(6,3)==='Various'&&keyFor(6,4)==='Jazz'&&keyFor(6,15)==='Example','metadata groups')
+ ok(meta(6).path==='Music/New/Moved.mp3'&&meta(6).disc===2&&meta(6).trackNumber===4,'moved file')
+ lp.excluded=['Music'];Care.dirs()
+ ok(Care.excluded(6)&&$('#liboptions input:disabled'),'parent exclusion')
+ lp.excluded=[];libBox.close()
+ await new Promise(resolve=>setTimeout(resolve,100))
  track=7;time=17;historyStack=[6];upcoming=[8];likes=[7];lp.hidden=[9];lp.removed=[10];lists.Test=[6,7]
  localStorage.setItem('hush.final.ly.content://test/1',JSON.stringify({raw:'fixture'}))
  const bands=Array(10).fill(1)

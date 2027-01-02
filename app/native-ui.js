@@ -258,6 +258,24 @@ window.device = (() => {
       });
     }
   }
+  let scanning=false, unreadable=0, scanTimeout;
+  function scanDone(note){
+    clearTimeout(scanTimeout);
+    const summary=note||library().length+' songs available';
+    const line=libBox.open&&$('#importState');
+    if(line)line.textContent=summary;
+    if(scanning&&!line)libNote(summary);
+    scanning=false;
+  }
+  function access(){
+    if(!granted)return send({action:'access'});
+    if(scanning)return;
+    scanning=true;
+    if(libBox.open&&$('#importState'))$('#importState').textContent='Scanning device audio…';
+    else libNote('Scanning device audio…');
+    scanTimeout=setTimeout(()=>scanDone('Scan taking longer than expected. Try again.'),30000);
+    send({action:'scan'});
+  }
   function catalog(m){
     document.documentElement.style.setProperty('--cutout',Math.max(0,m.top||0)+'px');
     refreshLib.key=null;
@@ -281,6 +299,9 @@ window.device = (() => {
       uris=JSON.parse(localStorage.getItem(storageKey)||'[null,null,null,null,null,null]');
       ids=new Map(uris.map((id,i)=>[id,i]));
     }
+    const previous=new Set(Object.keys(fileData));
+    let added=0;
+    unreadable=m.unreadable||0;
     fileData={};
     const importing=first && !localStorage.getItem('hush.native.imported');
     const initialLength=uris.length;
@@ -294,13 +315,24 @@ window.device = (() => {
       }
       let i=ids.get(t.uri);
       if(i===undefined){i=uris.length;ids.set(t.uri,i);uris.push(t.uri);}
+      if(!previous.delete(String(i)))added++;
       fileData[i]={key:t.uri,url:'native:'+i};
       const old=meta(i);
       if(old.modified!==t.modified*1000 || old.size!==t.size){
         attempted.delete(i);
         if(old.source==='Device')old.art=false;
       }
-      Object.assign(old,{name:t.filename,album:t.album,folder:t.folder,year:t.year?String(t.year):'',
+      // Previous Android builds only received genre, composer and album artist
+      // through manual edits. Preserve those on the first enriched scan.
+      if(!old.deviceTags){
+        for(const k of ['genre','composer','albumArtist'])if(old[k])(old.edits??={})[k]=old[k];
+        old.deviceTags=true;
+      }
+      const edits=old.edits||{};
+      const tags={album:t.album,year:t.year?String(t.year):'',albumArtist:t.albumArtist,composer:t.composer,genre:t.genre};
+      for(const [key,value] of Object.entries(tags))old[key]=edits[key]??(value&&value!=='<unknown>'?value:'');
+      Object.assign(old,{name:t.filename,folder:t.folder,volume:t.volume,disc:t.disc||0,trackNumber:t.trackNumber||0,
+        path:((t.folder&&t.folder!=='/')?t.folder+'/':'')+t.filename,
         size:t.size,modified:t.modified*1000,added:t.added*1000,format:t.filename.split('.').pop().toUpperCase()});
       songs[i]=old.title||t.title;artists[i]=old.artist||t.artist;lengths[i]=Number.isSafeInteger(t.durationMs)&&t.durationMs>0 ? t.durationMs/1000 : 0;
       if(!attempted.has(i)){
@@ -309,6 +341,10 @@ window.device = (() => {
         if(!old.source)old.art=false;
       }
       if(importing && m.plays[t.uri] && !usage[i])usage[i]={count:m.plays[t.uri],last:0};
+    }
+    if(!first){
+      for(const i of previous){checked.delete(+i);attempted.delete(+i)}
+      randomLib=[];sxIndex=[];
     }
     if(uris.length!==initialLength)localStorage.setItem(storageKey,JSON.stringify(uris));
     const pool=library();
@@ -383,7 +419,10 @@ window.device = (() => {
       if($('#intro').open && granted)Welcome.nativeScan(pool);
       if(libActive)refreshLib(true);
       if(homeTab===0)tab(0);
-      if(granted && libBox.open && document.querySelector("#importState"))document.querySelector("#importState").textContent=pool.length+" tracks available";
+      if(sx.open){sxBuild();sxRender()}
+      if(libBox.open&&document.getElementById("libheading").textContent==='Music folders')Care.dirs();
+      if(granted)scanDone(unreadable?'Storage unavailable · showing cached results':pool.length+' available · '+added+' added · '+previous.size+' unavailable');
+      else scanDone('Music access required');
     }
     applying=false;
     if(restored){
@@ -420,6 +459,7 @@ window.device = (() => {
       const msg=JSON.parse(evt.data);
       try {
         if(msg.type==='archive'||msg.type==='archiveResult')return Vault.ack(msg);
+        if(msg.type==='unchanged')scanDone(unreadable?'Storage unavailable · showing cached results':library().length+' available · no changes');
         if(msg.type==='catalog')catalog(msg);
         if(msg.type==='state')update(msg);
         if(msg.type==='resync'){lastOrder='';bound=false;sync(true);}
@@ -442,7 +482,7 @@ window.device = (() => {
   return {
     legacyHidden(){return legacy.map((row,i)=>qb(row.label,'device.restore('+i+')')).join('')},
     restore(i){send({action:'restore',uri:legacy[i].uri});libBox.close()},
-    lyricPosition,anchorLyrics,scheduleLyrics,transport,sync,send,color,loadCover,refreshCover,seek:seekNative,get granted(){return granted;},access(){send({action:granted?'scan':'access'});}};
+    lyricPosition,anchorLyrics,scheduleLyrics,transport,sync,send,color,loadCover,refreshCover,seek:seekNative,get granted(){return granted;},access};
 })();
 
 // Keep the real select as the source of truth, including dynamically built forms.

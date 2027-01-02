@@ -189,7 +189,10 @@ internal class HushPage(context: Context, private val activityProvider: () -> an
     if (!disposed) port?.postMessage(WebMessage(data.toString()))
   }
   fun setCatalog(value: String) {
-    if (catalog == value) return
+    if (catalog == value) {
+      if (ready) send(JSONObject().put("type","unchanged"))
+      return
+    }
     catalog = value
     if (ready) publish()
   }

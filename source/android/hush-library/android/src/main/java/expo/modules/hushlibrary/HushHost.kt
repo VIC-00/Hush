@@ -59,13 +59,43 @@ class HushHost(private val activity: Activity, private val root: FrameLayout, pr
     } }
   }
 
+  private val refresh = Runnable { if (visible && !closed && granted()) scan() }
+  private val changes = object : android.database.ContentObserver(main) {
+    override fun onChange(selfChange: Boolean) {
+      if (!visible || closed) return
+      main.removeCallbacks(refresh)
+      main.postDelayed(refresh, 950)
+    }
+  }
+  private var observing = false
+  private fun observeAudio() {
+    if (observing || !granted() || !visible) return
+    val volumes = mutableSetOf("external")
+    if (Build.VERSION.SDK_INT >= 29) volumes.addAll(android.provider.MediaStore.getExternalVolumeNames(activity))
+    for (volume in volumes) {
+      try {
+        val uri = android.provider.MediaStore.Audio.Media.getContentUri(volume)
+        activity.contentResolver.registerContentObserver(uri, true, changes)
+        observing = true
+      } catch (_: SecurityException) { break }
+    }
+  }
+  private fun stopObserving() {
+    main.removeCallbacks(refresh)
+    if (observing) activity.contentResolver.unregisterContentObserver(changes)
+    observing = false
+  }
+
   private fun scan() {
+    observeAudio()
     val request = ++generation
     val access = granted()
     pending = null
     worker.execute {
       val result = runCatching {
-        val rows = if (access) engine.scan().getValue("tracks") else emptyList()
+        val scan = if (access) engine.scan() else emptyMap()
+        val rows = scan["tracks"].orEmpty()
+        val failed = scan["unreadableVolumes"].orEmpty().size
         val prefs = activity.getSharedPreferences("hush.player", Context.MODE_PRIVATE)
         val theme = prefs.getString("appearance","Print-light").orEmpty().split('-')
         val appearance = JSONObject().put("edition",theme.firstOrNull()?.takeIf { it in listOf("Original","Hybrid","Print") } ?: "Print")
@@ -73,7 +103,7 @@ class HushHost(private val activity: Activity, private val root: FrameLayout, pr
           .put("adaptive",theme.getOrNull(2)!="fixed").put("tone",theme.getOrNull(3) ?: "Lime")
         val lists = runCatching { JSONArray(prefs.getString("lists","[]")) }.getOrDefault(JSONArray())
         JSONObject().put("access",if(access)"granted" else "request").put("appearance",appearance)
-          .put("lists",lists).put("rawLabels",true).put("tracks",JSONArray(rows)).toString()
+          .put("unreadable",failed).put("lists",lists).put("rawLabels",true).put("tracks",JSONArray(rows)).toString()
       }
       main.post {
         if (closed || request != generation) return@post
@@ -132,12 +162,15 @@ class HushHost(private val activity: Activity, private val root: FrameLayout, pr
 
   fun resume() {
     visible = true
+    observeAudio()
     if (generation == 0 || resumeScan) scan()
     resumeScan = false
     schedule(0)
   }
   fun pause() {
     visible = false
+    stopObserving()
+    resumeScan = true
     main.removeCallbacks(poll)
   }
   fun stopped() { resumeScan = true }
@@ -148,6 +181,7 @@ class HushHost(private val activity: Activity, private val root: FrameLayout, pr
   fun back() { if (loaded) page?.back(1) else activity.finish() }
   fun close() {
     closed = true
+    stopObserving()
     main.removeCallbacksAndMessages(null)
     worker.shutdownNow()
     page?.close()
