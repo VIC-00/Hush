@@ -258,3 +258,7 @@ html[data-ed=print] body main :is(#collection .libtop h2,#al .atop strong,#finde
 #qbox #boxBody .sessionPick small{margin-top:4px;line-height:1.25;font-size:13px}
 #qbox #boxBody .sessionPick.active b{color:var(--accent)}
 #qbox #boxBody .sessionDelete{color:var(--accent);padding:0 6px;min-height:48px;font-size:14px;font-weight:bold}
+
+#liboptions #vaultForm .cr,#liboptions #vaultReplace {margin:12px 0;justify-content:center}
+#liboptions #vaultReplace:disabled {opacity:.45}
+#liboptions #vaultAgree {width:22px;height:22px;flex:none;accent-color:var(--accent)}

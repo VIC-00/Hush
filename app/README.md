@@ -145,3 +145,21 @@ Record logcat with the new process ID on each cold start. HushTiming timestamps 
 Use the Gradle property `-PreactNativeArchitectures=arm64-v8a` to package only ARM64 libraries for the TECNO. The launch wordmark animates in a bounded view. The cover is removed directly when the page is ready. Offscreen artwork, Library and Queue warmup yield to the initial Home render.
 
 On hardware-accelerated Android 10+ devices, compare the HushTiming messages for Home ready and Home frame committed. The latter tracks the window frame submission after the cover is removed. Neither measures physical display latency. Measure launches immediately after installing separately from subsequent process restarts.
+
+## Phase 1, first increment · 0.12.20
+
+Library settings exposes the same long-press preference as Interactions. New profiles default to Select. Hold one song, tap others, then open Actions. The three-dot menu remains available.
+
+Library settings → Backup & restore offers separate library, settings and Almanac files. Keep the JSON private. Library JSON contains identifiers, filenames, folder names, sizes, tags, favourites, hidden flags, exclusions, playlist membership and smart rules. It does not include audio, lyrics, covers, queue sessions, removed status or Studio presets. Scan the device before import. Review matches before applying. Matching uses Android IDs with size and filename checks, then filename and size with folder disambiguation. These are heuristics. Existing playlists with missing members in the import are preserved. A local rollback record protects the three library preference writes during restore.
+
+Offline TECNO verification saved and reopened a 719-record library file. Restore stopped at review. Only synthetic data exercised Apply and simulated quota failure.
+
+## Unified backup · 0.12.22
+
+Pause playback, then use Library → Settings → Backup & restore → Full backup & restore. Enter a unique password of 10 or more characters twice and choose a local destination. Keep the password separately. A forgotten password cannot be reset for an existing archive. Copy the backup off the phone before uninstalling or replacing the device.
+
+To restore, first scan your music, enter the password once and select Review a backup. Use only archives you created. Check the date and counts, then confirm replacement. This replaces app data instead of merging it. An active queue resumes paused. Files must match by ID and file properties or by unambiguous filename, folder and size. Unavailable songs cannot be played. Re-scan and re-apply the backup if music was missing during the original restore.
+
+HUSH1 contains a password-protected manifest of Hush preferences and track mappings, playlists, tags, removed and hidden status, listening history, queues, saved lyrics, audio profiles and preferences. Custom song covers, playlist covers, imported fonts and wallpapers are stored as separate authenticated records. Embedded/device covers are read again from the phone. Audio files, system permissions, temporary cache, external folders and Android system settings are outside the archive. Limits are 512 MiB per file and 32 MiB of manifest data. Leave free space for temporary storage and the restored assets. Use a different filename for each generation.
+
+Run npm test, npm run typecheck, node tests/layout-check.cjs and node tests/unified-check.cjs from app/. The unified test uses a disposable Chromium profile and synthetic tracks on loopback. It exercises wrong passwords, incomplete or extra data, preview, confirmation, storage failure, asset replacement, restored presets/history and a paused queue after a track URI changes.

@@ -312,6 +312,14 @@ window.device = (() => {
     }
     if(uris.length!==initialLength)localStorage.setItem(storageKey,JSON.stringify(uris));
     const pool=library();
+    const restored=first&&granted&&localStorage.getItem('hush.native.resume')==='1';
+    if(restored&&queues.length){
+      const saved=current(),prior=saved.history.filter(available);
+      m.queue=[...prior,saved.track,...saved.order].filter(available).map(i=>uris[i]);
+      m.queueIndex=available(saved.track)?prior.length:0;
+      m.uri=m.queue[m.queueIndex];m.position=available(saved.track)?Math.round(saved.pos*1000):0;
+      m.repeat=[0,2,1][saved.repeat]||0;m.shuffle=false;m.playing=false;
+    }
     const order=m.queue?.map(id=>ids.get(id)).filter(available)||[];
     const selected=ids.get(m.uri);
     const native=order.includes(selected);
@@ -378,6 +386,11 @@ window.device = (() => {
       if(granted && libBox.open && document.querySelector("#importState"))document.querySelector("#importState").textContent=pool.length+" tracks available";
     }
     applying=false;
+    if(restored){
+      if(available(track)){bound=false;lastOrder='';sync(true);}
+      else send({action:'clear'});
+      localStorage.removeItem('hush.native.resume');
+    }
     if(!first && m.access!=='granted')feedback('Music access is required');
     const reveal=()=>{
       color();
@@ -406,6 +419,7 @@ window.device = (() => {
     channel.onmessage=evt=>{
       const msg=JSON.parse(evt.data);
       try {
+        if(msg.type==='archive'||msg.type==='archiveResult')return Vault.ack(msg);
         if(msg.type==='catalog')catalog(msg);
         if(msg.type==='state')update(msg);
         if(msg.type==='resync'){lastOrder='';bound=false;sync(true);}
@@ -419,6 +433,10 @@ window.device = (() => {
         if(!started)send({action:'failure'});
       }
     };
+    if(localStorage.getItem('hush.native.restoring')){
+      Vault.recover().catch(()=>feedback('Unable to recover restore. Reopen Hush.'));
+      return;
+    }
     send({action:'ready'});
   });
   return {

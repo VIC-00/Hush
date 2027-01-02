@@ -36,21 +36,26 @@ internal class HushPage(context: Context, private val activityProvider: () -> an
   var picking: (() -> Unit)? = null
   private var pending: ValueCallback<Array<Uri>>? = null
   private var imageOnly = true
+  private val archive = BackupWriter(context.applicationContext)
+  private var savingArchive = false
+  private fun archiveReply(id: Int, ok: Boolean) {
+    send(JSONObject().put("type","archive").put("id",id).put("ok",ok))
+  }
   private var exportText: String? = null
   private fun notice(text: String) {
     android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
   }
   private fun exportSettings(m: JSONObject) {
-    if (exportText != null || pending != null) return
+    if (exportText != null || pending != null) return notice("Finish the current file request first")
     val activity = activityProvider() ?: return
     val name = m.getString("name")
-    if (name !in setOf("Hush-Settings.json", "Hush-Theme.json")) return
+    if (name !in setOf("Hush-Settings.json", "Hush-Theme.json", "Hush-library.json", "Hush-Almanac.json", "Hush-Almanac.hush")) return
     val text = m.getString("text")
     if (text.length > 48*1024*1024) return
     exportText = text
     picking?.invoke()
     val save = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-      type = "application/json"
+      type = if (name.endsWith(".hush")) "application/octet-stream" else "application/json"
       addCategory(Intent.CATEGORY_OPENABLE)
       putExtra(Intent.EXTRA_TITLE, name)
       putExtra(Intent.EXTRA_LOCAL_ONLY, true)
@@ -62,6 +67,16 @@ internal class HushPage(context: Context, private val activityProvider: () -> an
   }
   fun picked(code: Int, data: Intent?) {
     val uri = data?.data
+    if (savingArchive) {
+      savingArchive = false
+      val destination = uri?.takeIf { code == android.app.Activity.RESULT_OK && it.scheme == "content" }
+      archive.finish(destination) { ok ->
+        val message = if (destination == null) "Backup cancelled" else if (ok) "Backup saved" else "Save failed. Discard the incomplete file."
+        notice(message)
+        send(JSONObject().put("type","archiveResult").put("message",message))
+      }
+      return
+    }
     val text = exportText
     exportText = null
     if (text != null) {
@@ -71,9 +86,9 @@ internal class HushPage(context: Context, private val activityProvider: () -> an
           val ok = runCatching {
             checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(text) }
           }.isSuccess
-          app.mainExecutor.execute { if (!disposed) notice(if (ok) "File saved" else "Could not save file") }
+          post { if (!disposed) notice(if (ok) "File saved" else "Could not save file") }
         }.start()
-      }
+      } else notice("Export cancelled")
       return
     }
     val valid = code == android.app.Activity.RESULT_OK && uri?.scheme == "content" &&
@@ -112,12 +127,12 @@ internal class HushPage(context: Context, private val activityProvider: () -> an
     }
     browser.webChromeClient = object : WebChromeClient() {
       override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-        if (exportText != null) return false
+        if (savingArchive || exportText != null) return false
         val types = params.acceptTypes.flatMap { it.split(",") }.map { it.trim().lowercase() }
         imageOnly = types.any { it.startsWith("image/") }
         // File providers often identify fonts and LRC files as binary. The
         // originating settings/import form validates the user-selected content.
-        if (!imageOnly && types.none { it in setOf(".json","application/json",".ttf",".otf",".woff",".woff2",".txt",".lrc","text/plain") || it.startsWith("font/") }) return false
+        if (!imageOnly && types.none { it in setOf(".hush","application/octet-stream",".json","application/json",".ttf",".otf",".woff",".woff2",".txt",".lrc","text/plain") || it.startsWith("font/") }) return false
         val activity = activityProvider() ?: return false
         pending?.onReceiveValue(null)
         pending = callback
@@ -214,6 +229,28 @@ internal class HushPage(context: Context, private val activityProvider: () -> an
 
   private fun command(m: JSONObject) {
     when (val action = m.getString("action")) {
+      "archiveBlock" -> {
+        val id = m.getInt("id")
+        if (savingArchive) archiveReply(id,false)
+        else archive.block(m.getString("data"),m.optBoolean("first")) { archiveReply(id,it) }
+        return
+      }
+      "archiveCancel" -> { if (!savingArchive) archive.finish(null) {}; return }
+      "archiveSave" -> {
+        if (savingArchive || exportText != null || pending != null) return
+        savingArchive = true
+        picking?.invoke()
+        val save = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+          type = "application/octet-stream"
+          addCategory(Intent.CATEGORY_OPENABLE)
+          putExtra(Intent.EXTRA_TITLE,"Hush-full.hush")
+          putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+        }
+        runCatching { checkNotNull(activityProvider()).startActivityForResult(save,ART_PICK) }
+          .onFailure { picked(0,null) }
+        return
+      }
+      "archiveReload" -> { activityProvider()?.recreate(); return }
       "settingsExport" -> { exportSettings(m); return }
       "timing" -> {
         val key = m.optString("key")
@@ -318,6 +355,7 @@ internal class HushPage(context: Context, private val activityProvider: () -> an
 
   fun close() {
     disposed = true
+    archive.close()
     exportText = null
     pending?.onReceiveValue(null)
     pending = null

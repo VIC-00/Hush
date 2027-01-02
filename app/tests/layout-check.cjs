@@ -20,7 +20,7 @@ pipe.port1.onmessage=e=>{
  if(m.action==='loaded')setTimeout(testUI,100);
 };
 window.postMessage('hush','*',[pipe.port2]);
-function testUI(){
+async function testUI(){
 const report=[innerWidth,innerHeight];
 try{
  if(songs[track]!=='Track Title'||artists[track]!=='Unknown artist')report.push('Android labels');
@@ -194,6 +194,25 @@ try{
       if(playing||current().name!=='Second'||activeQ!==0)report.push('active deletion');
       const last=track;deleteSession(0,-1);
       if(queues.length!==1||upcoming.length||historyStack.length||track!==last)report.push('last queue deletion');
+ if(innerWidth===360){
+   libBox.close();deck.close();show(1);setLibCategory(0);libraryHold();$('#liboptions button:nth-child(6)').click();libBox.close();
+   if(Look.p.rowHold!==5)throw Error('hold choice');
+   const first=shelf.querySelector('.songInfo');
+   first.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,isPrimary:true,pointerId:2}));
+   await new Promise(r=>setTimeout(r,560));
+   if(!selectLib||checked.size!==1)throw Error('hold');
+   shelf.querySelectorAll('.songInfo')[1].click();
+   if(checked.size!==2)throw Error('second song');
+   endSelect();
+   const d=Care.payload();
+   if(d.tracks.length!==719)throw Error('backup count');
+   d.mixes=[['Round trip',[6,7]]];d.tracks[0].liked=true;
+   await Care.loadData(new Blob([JSON.stringify(d)]));
+   if($('#libheading').textContent!=='Review restore'||lists['Round trip'])throw Error('review');
+   Care.restore();
+   if(lists['Round trip']?.join()!=='6,7'||!likes.includes(6))throw Error('restore');
+   libBox.close();
+ }
     }catch(e){report.push(e.stack.slice(0,200))}
     document.title=JSON.stringify(report);parent.postMessage({report},"*")
   },550)

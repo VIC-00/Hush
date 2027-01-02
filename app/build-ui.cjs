@@ -262,5 +262,68 @@ replace("'selectMode('+i+',true)'","'selectMode('+i+')'");
 replace("Choosing a mode starts a fresh order. Fair moves recent songs later so every song gets a turn.","Choose a mode to reshuffle. Fair keeps its heard list until the round ends.");
 replace("qb('Resume current order','box.close()')","qb('Resume current order','box.close()')+qb('Start a new Fair round','selectMode(2,true)')");
 between("function sessions(){","let artDraft=''",fs.readFileSync(path.join(__dirname,'queue-sessions.js'),'utf8'));
+
+replace('const SleevePalette=',fs.readFileSync(path.join(__dirname,'library-backup.js'),'utf8')+'\nconst SleevePalette=');
+replace("rowHold:4","rowHold:5");
+replace("libModal('Library settings',","libModal('Library settings',qb('Long press · '+(Look.p.rowHold===5?'Select songs':'Choose action'),'libraryHold()')+");
+replace("function libSettings(){",`function libraryHold(){
+ libModal('Long press a song',Interact.holdOptions()+'<p>Choose Select to hold one Library song, then tap more songs and open Actions. The three dots still open song options. In Search, Select opens song options.</p>')
+}
+function libSettings(){`);
+replace("return {defaults,editor,init,apply",`return {holdOptions(){return choices.map((label,i)=>qb((Look.p.rowHold===i?'✓ ':'')+label,'Look.set(Look.holdKey,'+i+',true);libSettings()')).join('')},defaults,editor,init,apply`);
+replace('return {init,page,preview,resume,undo,set,','return {holdKey:"rowHold",init,page,preview,resume,undo,set,');
+replace("if(k===5){checked.add(i);beginSelect();return}","if(k===5){buzz('Menu');checked.add(i);beginSelect();return}");
+replace("if(!el||!e.detail||type==='lib'&&selectLib)return", "if(!el||!e.detail)return\n if(type==='lib'&&selectLib){if(held===el){e.preventDefault();e.stopImmediatePropagation();held=null}return}");
+replace('let g,hold,blocked=0,last=null,delay','let g,hold,held,blocked=0,last=null,delay');
+replace('clear();let el=e.target.closest(selector)','held=null;clear();let el=e.target.closest(selector)');
+replace("blocked=Date.now()+650;clear();run(p,'Hold')","held=p.el;clearTimeout(delay);last=null;blocked=Date.now()+650;clear();run(p,'Hold')");
+replace("if(n===7)s='<p>Back up profiles",`if(n===7)s='<button onclick="Care.backup()">Library &amp; listening backups ↗</button><p>Back up profiles`);
+replace("qb('Library tools','Care.home()')","qb('Backup & restore','Care.backup()')+qb('Library tools','Care.home()')");
+replace('Audio and cover images are separate.','Audio, artwork, lyrics, saved queues and sound presets are separate. Scan your music before restoring.');
+replace('path:m.path,size:m.size','filename:m.name,folder:m.folder,path:m.path,size:m.size');
+between('function exportData(){','async function loadData(file)',`function exportData(){
+ const text=JSON.stringify(payload())
+ if(text.length>16000000)return libMsg('Library exceeds the restore limit.')
+ device.send({action:'settingsExport',name:'Hush-library.json',text})
+}`);
+between(' const ids=all(),map=new Map(),used=new Set(),known=', ' let names=new Set(),mix=[]',` const map=matchLibraryTracks(d.tracks,all().map(id=>({id,key:fileData[id].key,filename:meta(id).name,folder:meta(id).folder,size:meta(id).size})))
+ if(d.tracks.length&&!map.size)return libMsg('No matching songs. Scan your music before restoring.')
+ let skipped=0`);
+replace('names.add(name);mix.push',`names.add(name)
+ if(a.some(i=>!map.has(i))&&Object.hasOwn(lists,name)){skipped++;continue}
+ mix.push`);
+replace('entries matched, including samples.', 'songs matched.');
+replace('unmatched entries will be skipped.', 'unmatched songs skipped. ${skipped} incomplete playlists kept unchanged.');
+replace('pending={d,map,mix}',"pending={d,map,mix,keys:[...map.values()].map(i=>[i,fileData[i].key])}");
+between(' let {d,map,mix}=pending;pending=null',' libMsg(\'Library restored.',` const {d,map,mix,keys}=pending;pending=null
+ if(keys.some(([i,key])=>fileData[i]?.key!==key))return libMsg('Library changed. Please review the backup again.')
+ const next=JSON.parse(JSON.stringify(lp)),liked=new Set(likes),hidden=new Set(next.hidden)
+ const updated={...lists,...Object.fromEntries(mix)}
+ for(const t of d.tracks){
+  const i=map.get(t.id);if(i==null)continue
+  for(const k of tagFields)if(typeof t.tags[k]==='string'&&safe(t.tags[k]))next.meta[i][k]=safe(t.tags[k])
+  if(t.hidden)hidden.add(i)
+  if(t.liked)liked.add(i)
+ }
+ next.hidden=[...hidden]
+ next.excluded=[...new Set([...(next.excluded||[]),...d.excluded])]
+ const names=new Set(mix.map(([k])=>k))
+ next.rules=[...(next.rules||[]).filter(r=>!names.has(r.name)),...d.rules.filter(r=>names.has(r.name)).map(r=>({name:r.name,value:safe(r.value),kind:r.kind}))]
+ try{libraryCommit(next,{pinned,likes:[...liked],mode},{prefs,lists:updated})}
+ catch{return libMsg('Could not save restore. Free some storage and try again.')}
+ lp=next;likes=[...liked];lists=updated
+ for(const i of map.values()){
+  if(meta(i).title)songs[i]=meta(i).title
+  if(meta(i).artist)artists[i]=meta(i).artist
+ }
+ refreshLib.key=null;$('#qrows')._queue=null
+ sync();persist();cleanLibrary();rotation(true);refreshLib();backup()`);
+between(" download(new Blob([s],{type:'application/json'}),'Almanac-", "}catch{notice('Backup failed.",` if(s.length>48*1024*1024)return notice('Backup too large.')
+ device.send({action:'settingsExport',text:s,name:lock?'Hush-Almanac.hush':'Hush-Almanac.json'})`);
+replace('window.device = (() => {',fs.readFileSync(path.join(__dirname,'unified.js'),'utf8')+'\nwindow.device = (() => {');
+replace("panel('Backup & restore','<p>Save three separate backups.",`panel('Backup & restore','<button class="cr cp" onclick="Vault.menu()"><span>Full backup &amp; restore<small>One password-protected file</small></span><b>↗</b></button><p>Or save separate backups.`);
+// The outgoing page must never save stale Almanac or Studio data over a restore.
+html=html.replaceAll("window.addEventListener('pagehide',save)", "window.addEventListener('pagehide',()=>{if(loaded&&!localStorage.getItem('hush.native.restoring'))save()})");
+replace('function flushSessions(){','function flushSessions(){if(!loaded)return;');
 fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,'hush.html'),html);
